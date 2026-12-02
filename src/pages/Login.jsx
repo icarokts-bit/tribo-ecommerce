@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { auth, db } from '../firebase'; // O 'db' voltou para lermos o crachá do funcionário
+import { auth } from '../firebase';
+import { carregarPermissoes, podeEntrarSemVerificar } from '../utils/acesso';
 
 function Login({ onLogin }) {
     const [isRegistering, setIsRegistering] = useState(false);
@@ -43,42 +44,20 @@ function Login({ onLogin }) {
                 const userCredential = await auth.signInWithEmailAndPassword(email, password);
                 const user = userCredential.user;
                 
-                // Exceção de segurança para não bloquear contas master
-                const isMasterEmail = user.email === 'burger.tribo@gmail.com' || user.email === 'icaro.kts@gmail.com';
-                
-                if (!user.emailVerified && !isMasterEmail) {
+                if (!user.emailVerified && !podeEntrarSemVerificar(user)) {
                     await auth.signOut();
                     setError('Acesso bloqueado. Você precisa confirmar seu e-mail primeiro! Verifique sua caixa de entrada.');
                     setIsLoading(false);
                     return;
                 }
 
-                // ==========================================
-                // LÓGICA: LEITURA DO CRACHÁ (FUNCIONÁRIO)
-                // ==========================================
-                let permissoes = { 
-                    isFuncionario: false, 
-                    donoUid: user.uid, 
-                    cargo: 'dono' 
-                };
-
-                const crachaRef = await db.collection('acessos_funcionarios').doc(user.uid).get();
-                
-                if (crachaRef.exists) {
-                    const dadosCracha = crachaRef.data();
-                    
-                    if (dadosCracha.ativo === false) {
-                        await auth.signOut();
-                        setError('Seu acesso foi desativado. Procure a gerência.');
-                        setIsLoading(false);
-                        return;
-                    }
-
-                    permissoes = {
-                        isFuncionario: true,
-                        donoUid: dadosCracha.donoUid,
-                        cargo: dadosCracha.cargo
-                    };
+                // Crachá do funcionário (mesma regra usada pelo App ao recarregar a página)
+                const permissoes = await carregarPermissoes(user);
+                if (permissoes.bloqueado) {
+                    await auth.signOut();
+                    setError('Seu acesso foi desativado. Procure a gerência.');
+                    setIsLoading(false);
+                    return;
                 }
 
                 // Envia o usuário E as permissões para o App.js

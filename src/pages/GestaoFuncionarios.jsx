@@ -5,7 +5,7 @@ import 'firebase/compat/firestore';
 import 'firebase/compat/auth';
 import 'firebase/compat/functions'; // Importação essencial para chamar o backend
 
-export default function GestaoFuncionarios() {
+export default function GestaoFuncionarios({ donoUid }) {
     const [funcionarios, setFuncionarios] = useState([]);
     const [cargosPermitidos, setCargosPermitidos] = useState(['Motoboy', 'Caixa', 'Gerente', 'Chapeiro']);
     
@@ -29,12 +29,11 @@ export default function GestaoFuncionarios() {
     const [novoCargo, setNovoCargo] = useState('');
 
     const db = firebase.firestore();
-    const currentUser = firebase.auth().currentUser;
 
     useEffect(() => {
-        if (!currentUser) return;
+        if (!donoUid) return;
 
-        const basePath = db.collection('artifacts').doc('tribo-burger-financeiro').collection('users').doc(currentUser.uid);
+        const basePath = db.collection('artifacts').doc('tribo-burger-financeiro').collection('users').doc(donoUid);
 
         const unsubscribeFunc = basePath.collection('funcionarios').orderBy('nome').onSnapshot((snapshot) => {
             const funcData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
@@ -54,7 +53,7 @@ export default function GestaoFuncionarios() {
             unsubscribeFunc();
             unsubscribeCargos();
         };
-    }, [currentUser, db]);
+    }, [donoUid, db]);
 
     const abrirModalNovo = () => {
         setEditingId(null);
@@ -75,26 +74,28 @@ export default function GestaoFuncionarios() {
         setShowModal(true);
     };
 
-    const deletarFuncionario = async (id) => {
-        if (window.confirm("Atenção: Isso remove o funcionário da lista, mas não exclui o login dele do sistema por segurança. Deseja continuar?")) {
+    const deletarFuncionario = async (func) => {
+        if (window.confirm("Remover este funcionário? Se ele tiver acesso ao sistema, o login será desativado na hora.")) {
             try {
-                await db.collection('artifacts').doc('tribo-burger-financeiro').collection('users').doc(currentUser.uid).collection('funcionarios').doc(id).delete();
+                // Desativa o login (o servidor ignora se o funcionário não tiver acesso)
+                await firebase.functions().httpsCallable('desativarFuncionario')({ uid: func.authUid || func.id });
+                await db.collection('artifacts').doc('tribo-burger-financeiro').collection('users').doc(donoUid).collection('funcionarios').doc(func.id).delete();
             } catch (error) {
                 console.error("Erro ao deletar:", error);
-                alert("Erro ao excluir funcionário.");
+                alert(`Erro ao excluir funcionário: ${error.message}`);
             }
         }
     };
 
     const handleSalvarFuncionario = async (e) => {
         e.preventDefault();
-        if (!currentUser) { alert('Erro: Usuário não logado.'); return; }
+        if (!donoUid) { alert('Erro: Usuário não logado.'); return; }
         if (!cargo) { alert('Selecione um cargo para o funcionário.'); return; }
 
         setIsSubmitting(true);
 
         try {
-            const funcionariosRef = db.collection('artifacts').doc('tribo-burger-financeiro').collection('users').doc(currentUser.uid).collection('funcionarios');
+            const funcionariosRef = db.collection('artifacts').doc('tribo-burger-financeiro').collection('users').doc(donoUid).collection('funcionarios');
 
             const payload = {
                 nome,
@@ -126,7 +127,9 @@ export default function GestaoFuncionarios() {
                         });
                         await funcionariosRef.doc(editingId).update({ authUid: res.data.uid, email });
                     } catch (authErr) {
-                        console.warn("Aviso Auth:", authErr.message);
+                        alert(`Dados salvos, mas o acesso ao sistema não foi criado: ${authErr.message}`);
+                        setIsSubmitting(false);
+                        return;
                     }
                 }
                 alert("Dados atualizados com sucesso!");
@@ -186,7 +189,7 @@ export default function GestaoFuncionarios() {
 
         if (checkDuplicado) { alert('Este cargo já está cadastrado!'); return; }
         try {
-            const configRef = db.collection('artifacts').doc('tribo-burger-financeiro').collection('users').doc(currentUser.uid).collection('configuracoes').doc('rh');
+            const configRef = db.collection('artifacts').doc('tribo-burger-financeiro').collection('users').doc(donoUid).collection('configuracoes').doc('rh');
             const novasCargos = [...cargosPermitidos, cargoFormatado];
             await configRef.set({ cargos: novasCargos }, { merge: true });
             setCargo(cargoFormatado); setNovoCargo(''); setShowCargoModal(false);
@@ -243,7 +246,7 @@ export default function GestaoFuncionarios() {
                                             </div>
                                             <div className="flex gap-3">
                                                 <button onClick={() => abrirModalEdicao(func)} className="text-slate-500 hover:text-emerald-400 transition-colors"><Icon name="edit" size={16} /></button>
-                                                <button onClick={() => deletarFuncionario(func.id)} className="text-slate-500 hover:text-red-500 transition-colors"><Icon name="trash" size={16} /></button>
+                                                <button onClick={() => deletarFuncionario(func)} className="text-slate-500 hover:text-red-500 transition-colors"><Icon name="trash" size={16} /></button>
                                             </div>
                                         </div>
                                         <div className="space-y-2 pl-3">

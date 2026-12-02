@@ -375,6 +375,65 @@ exports.criarPedido = onCall(async (req) => {
 });
 
 // ==========================================
+// FUNCIONÁRIOS (login do painel)
+// ==========================================
+// Só o dono da loja (conta sem crachá) gerencia acessos da equipe.
+async function exigirDono(req) {
+    if (!req.auth) throw new HttpsError("unauthenticated", "Faça login novamente.");
+    const cracha = await db.doc(`acessos_funcionarios/${req.auth.uid}`).get();
+    if (cracha.exists) throw new HttpsError("permission-denied", "Apenas o dono da loja pode gerenciar acessos da equipe.");
+    return req.auth.uid;
+}
+
+exports.criarFuncionario = onCall(async (req) => {
+    const donoUid = await exigirDono(req);
+    const d = req.data || {};
+    const nome = txt(d.nome, 120);
+    const email = txt(d.email, 200).toLowerCase();
+    const cargo = txt(d.cargo, 60) || "funcionario";
+    validarSenha(d.password);
+    if (!nome || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpsError("invalid-argument", "Informe nome e um e-mail válido.");
+
+    let usuario;
+    try {
+        usuario = await admin.auth().getUserByEmail(email);
+    } catch (err) {
+        if (err.code !== "auth/user-not-found") throw err;
+    }
+
+    if (usuario) {
+        // E-mail já existe: só pode ser re-vinculado se já for funcionário desta mesma loja.
+        const cracha = await db.doc(`acessos_funcionarios/${usuario.uid}`).get();
+        if (!cracha.exists || cracha.data().donoUid !== donoUid) {
+            throw new HttpsError("already-exists", "Este e-mail já está em uso por outro usuário.");
+        }
+        await admin.auth().updateUser(usuario.uid, { password: d.password, displayName: nome, disabled: false });
+    } else {
+        // Conta criada pelo dono: já nasce verificada para passar pelo bloqueio de e-mail do Login.
+        usuario = await admin.auth().createUser({ email, password: d.password, displayName: nome, emailVerified: true });
+    }
+
+    await db.doc(`acessos_funcionarios/${usuario.uid}`).set({
+        donoUid, cargo, nome, email, ativo: true, atualizadoEm: agoraIso(),
+    }, { merge: true });
+
+    return { uid: usuario.uid };
+});
+
+exports.desativarFuncionario = onCall(async (req) => {
+    const donoUid = await exigirDono(req);
+    const uid = txt(req.data?.uid, 128);
+    if (!uid) return { ok: false };
+    const ref = db.doc(`acessos_funcionarios/${uid}`);
+    const cracha = await ref.get();
+    if (!cracha.exists || cracha.data().donoUid !== donoUid) return { ok: false }; // não é login desta loja
+    await ref.set({ ativo: false, atualizadoEm: agoraIso() }, { merge: true });
+    await admin.auth().updateUser(uid, { disabled: true });
+    await admin.auth().revokeRefreshTokens(uid);
+    return { ok: true };
+});
+
+// ==========================================
 // DOMÍNIO PRÓPRIO (Vercel)
 // ==========================================
 exports.vincularDominio = onCall(async (req) => {

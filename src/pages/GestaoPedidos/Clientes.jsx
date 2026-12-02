@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { auth, db } from '../../firebase';
+import { db } from '../../firebase';
 import Icon from '../../components/Icon';
 
-export default function ClientesDelivery() {
+export default function ClientesDelivery({ donoUid }) {
     const [customers, setCustomers] = useState([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
@@ -76,11 +76,10 @@ export default function ClientesDelivery() {
     };
 
     useEffect(() => {
-        const user = auth.currentUser;
-        if (!user) return;
+        if (!donoUid) return;
 
         // 1. Busca primeiro a configuração de pontos por Real
-        db.doc(`artifacts/tribo-burger-financeiro/users/${user.uid}/cmv_data/state`).get().then(doc => {
+        db.doc(`artifacts/tribo-burger-financeiro/users/${donoUid}/cmv_data/state`).get().then(doc => {
             if (doc.exists && doc.data().settings && doc.data().settings.fidelidade_pontosPorReal) {
                 setPontosPorReal(parseFloat(doc.data().settings.fidelidade_pontosPorReal));
             }
@@ -159,7 +158,7 @@ export default function ClientesDelivery() {
             }
         };
 
-        const unsubCustomers = db.collection(`artifacts/tribo-burger-financeiro/users/${user.uid}/delivery_customers`)
+        const unsubCustomers = db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/delivery_customers`)
             .onSnapshot(snap => {
                 currentCustomers = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 hasLoadedCustomers = true;
@@ -169,7 +168,7 @@ export default function ClientesDelivery() {
                 setLoading(false);
             });
 
-        const unsubOrders = db.collection(`artifacts/tribo-burger-financeiro/users/${user.uid}/delivery_orders`)
+        const unsubOrders = db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/delivery_orders`)
             .onSnapshot(snap => {
                 currentOrders = snap.docs.map(doc => doc.data());
                 hasLoadedOrders = true;
@@ -182,7 +181,7 @@ export default function ClientesDelivery() {
             unsubCustomers();
             unsubOrders();
         };
-    }, []);
+    }, [donoUid]);
 
     // ==========================================
     // FUNÇÕES DE CRUD (EDITAR E EXCLUIR)
@@ -212,10 +211,9 @@ export default function ClientesDelivery() {
         }
         
         try {
-            const user = auth.currentUser;
-            if (!user) return;
+            if (!donoUid) return;
             
-            await db.doc(`artifacts/tribo-burger-financeiro/users/${user.uid}/delivery_customers/${editingCustomer.id}`).update({
+            await db.doc(`artifacts/tribo-burger-financeiro/users/${donoUid}/delivery_customers/${editingCustomer.id}`).update({
                 name: editingCustomer.name,
                 phone: telefoneFormatado,
                 address: editingCustomer.address || '',
@@ -237,10 +235,9 @@ export default function ClientesDelivery() {
 
     const confirmDelete = async () => {
         try {
-            const user = auth.currentUser;
-            if (!user || !customerToDelete) return;
+            if (!donoUid || !customerToDelete) return;
             
-            await db.doc(`artifacts/tribo-burger-financeiro/users/${user.uid}/delivery_customers/${customerToDelete.id}`).delete();
+            await db.doc(`artifacts/tribo-burger-financeiro/users/${donoUid}/delivery_customers/${customerToDelete.id}`).delete();
             
             setIsDeleteModalOpen(false);
             setCustomerToDelete(null);

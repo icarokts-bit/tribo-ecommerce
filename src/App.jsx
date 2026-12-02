@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { auth, db } from './firebase';
-import Icon from './components/Icon'; 
+import Icon from './components/Icon';
+import { carregarPermissoes, podeEntrarSemVerificar } from './utils/acesso';
 
 // ==========================================
 // IMPORTAÇÕES DAS PÁGINAS E MÓDULOS
@@ -187,16 +188,30 @@ function App() {
   const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth());
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
 
+  // Restaura a sessão (inclusive após F5) já com as permissões do crachá do funcionário.
   useEffect(() => {
-    const unsubscribe = auth.onAuthStateChanged((currentUser) => {
-      if (currentUser) setUser(currentUser);
-      else { setUser(null); setPermissoes(null); }
-      setLoading(false);
+    const unsubscribe = auth.onAuthStateChanged(async (currentUser) => {
+      if (!currentUser || (!currentUser.emailVerified && !podeEntrarSemVerificar(currentUser))) {
+        setUser(null); setPermissoes(null); setLoading(false);
+        return;
+      }
+      try {
+        const perms = await carregarPermissoes(currentUser);
+        if (perms.bloqueado) { await auth.signOut(); return; }
+        setPermissoes(perms);
+        setUser(currentUser);
+      } catch (err) {
+        console.error("Erro ao carregar permissões:", err);
+        await auth.signOut();
+      } finally {
+        setLoading(false);
+      }
     });
     return () => unsubscribe();
   }, []);
 
-  const donoUid = permissoes?.donoUid || user?.uid;
+  // Nunca cai no uid do próprio usuário: sem permissões carregadas, nada é lido nem gravado.
+  const donoUid = permissoes?.donoUid || null;
 
   useEffect(() => {
     if (!donoUid) return;

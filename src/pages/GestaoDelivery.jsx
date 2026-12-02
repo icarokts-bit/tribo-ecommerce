@@ -4,7 +4,7 @@ import firebase from 'firebase/compat/app';
 import 'firebase/compat/firestore';
 import 'firebase/compat/auth';
 
-export default function GestaoDelivery() {
+export default function GestaoDelivery({ donoUid }) {
     const [funcionarios, setFuncionarios] = useState([]);
     const [contas, setContas] = useState([]);
     
@@ -27,11 +27,10 @@ export default function GestaoDelivery() {
     const [entregasDoDia, setEntregasDoDia] = useState([]);
 
     const db = firebase.firestore();
-    const currentUser = firebase.auth().currentUser;
 
     useEffect(() => {
-        if (!currentUser) return;
-        const basePath = `artifacts/tribo-burger-financeiro/users/${currentUser.uid}`;
+        if (!donoUid) return;
+        const basePath = `artifacts/tribo-burger-financeiro/users/${donoUid}`;
 
         // 1. Busca Funcionários
         const unsubFunc = db.collection(`${basePath}/funcionarios`)
@@ -55,13 +54,13 @@ export default function GestaoDelivery() {
             });
 
         return () => { unsubFunc(); unsubContas(); unsubHist(); };
-    }, [currentUser, db]);
+    }, [donoUid, db]);
 
     // =======================================================
     // BUSCA AUTOMÁTICA DE TAXAS E ENTREGAS DO MOTOBOY DO DIA
     // =======================================================
     useEffect(() => {
-        if (!currentUser || !funcionarioId || !dataLancamento) {
+        if (!donoUid || !funcionarioId || !dataLancamento) {
             setEntregasDoDia([]);
             return;
         }
@@ -71,7 +70,7 @@ export default function GestaoDelivery() {
             if (!motoqueiro) return;
 
             const nomeMotoboy = motoqueiro.nome;
-            const ordersRef = db.collection(`artifacts/tribo-burger-financeiro/users/${currentUser.uid}/delivery_orders`);
+            const ordersRef = db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/delivery_orders`);
 
             try {
                 // Busca pedidos concluídos deste motoboy
@@ -103,7 +102,7 @@ export default function GestaoDelivery() {
         };
 
         fetchEntregasDoDia();
-    }, [currentUser, funcionarioId, dataLancamento, funcionarios, db]);
+    }, [donoUid, funcionarioId, dataLancamento, funcionarios, db]);
 
 
     // Aplica o filtro de mês no JavaScript para não bugar o Firebase
@@ -123,7 +122,7 @@ export default function GestaoDelivery() {
 
     const handleLancarPagamento = async (e) => {
         e.preventDefault();
-        if (!currentUser) return;
+        if (!donoUid) return;
         setIsSaving(true);
 
         const diaria = parseFloat(valorDiaria.replace(',', '.')) || 0;
@@ -142,7 +141,7 @@ export default function GestaoDelivery() {
         const obsFormatada = observacao.trim() ? ` (${observacao.trim()})` : '';
 
         try {
-            const transacaoRef = db.collection(`artifacts/tribo-burger-financeiro/users/${currentUser.uid}/transactions`);
+            const transacaoRef = db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/transactions`);
             const batch = db.batch(); 
             const timestamp = new Date().toISOString();
 

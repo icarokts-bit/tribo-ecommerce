@@ -27,7 +27,7 @@ const DailyInput = React.memo(({ dateStr, field, initialValue, activeUid, classN
 });
 
 // A propriedade 'stats' pode vir indefinida, logo fazemos um fallback para um objeto com zeros
-function Vendas({ stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNewDayDate, user, salesDays = [], dailyRecords = {}, columnTotals = {}, openDailyLaunch, reopenDailyLaunch, paymentMethods = [], cmvSettings }) {
+function Vendas({ donoUid, stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNewDayDate, user, salesDays = [], dailyRecords = {}, columnTotals = {}, openDailyLaunch, reopenDailyLaunch, paymentMethods = [], cmvSettings }) {
     
     const [filtroDiaSemana, setFiltroDiaSemana] = useState('todos');
     const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
@@ -62,13 +62,13 @@ function Vendas({ stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNewDayDate,
     const [acertoResultados, setAcertoResultados] = useState([]);
 
     useEffect(() => {
-        if (!user) return;
-        const unsub = db.collection(`artifacts/tribo-burger-financeiro/users/${user.uid}/funcionarios`)
+        if (!donoUid) return;
+        const unsub = db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/funcionarios`)
             .onSnapshot(snap => {
                 setFuncionarios(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
             });
         return () => unsub();
-    }, [user]);
+    }, [donoUid]);
 
     const scrollTable = (direction) => {
         if (tableScrollRef.current) {
@@ -81,7 +81,7 @@ function Vendas({ stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNewDayDate,
         const formattedDate = dateStr.split('-').reverse().join('/');
         if (window.confirm(`Tem certeza absoluta que deseja excluir TODOS os lançamentos do dia ${formattedDate}? Essa ação não pode ser desfeita.`)) {
             try {
-                await db.collection(`artifacts/tribo-burger-financeiro/users/${user.uid}/dailyRecords`).doc(dateStr).delete();
+                await db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/dailyRecords`).doc(dateStr).delete();
             } catch (error) {
                 alert("Erro ao excluir o dia: " + error.message);
             }
@@ -113,7 +113,7 @@ function Vendas({ stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNewDayDate,
             updated = [...(paymentMethods || []), newMethod];
         }
 
-        await db.collection(`artifacts/tribo-burger-financeiro/users/${user.uid}/settings`).doc('paymentMethods').set({ methods: updated }, { merge: true });
+        await db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/settings`).doc('paymentMethods').set({ methods: updated }, { merge: true });
         
         setMethodName(''); setTaxVal(''); setDelay('0'); setMaquina(''); setShowOnMenu(true); setLancaAReceber(true); setEditingMethodId(null);
     };
@@ -135,7 +135,7 @@ function Vendas({ stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNewDayDate,
     const handleDeleteMethod = async (idToRemove) => {
         if (!user || !window.confirm("Deseja realmente excluir esta forma de recebimento?")) return;
         const updated = paymentMethods.filter(m => m.id !== idToRemove);
-        await db.collection(`artifacts/tribo-burger-financeiro/users/${user.uid}/settings`).doc('paymentMethods').set({ methods: updated }, { merge: true });
+        await db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/settings`).doc('paymentMethods').set({ methods: updated }, { merge: true });
         
         if (editingMethodId === idToRemove) {
             setMethodName(''); setTaxVal(''); setDelay('0'); setMaquina(''); setShowOnMenu(true); setLancaAReceber(true); setEditingMethodId(null);
@@ -152,7 +152,7 @@ function Vendas({ stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNewDayDate,
         newMethods[index] = newMethods[newIndex];
         newMethods[newIndex] = temp;
         
-        await db.collection(`artifacts/tribo-burger-financeiro/users/${user.uid}/settings`).doc('paymentMethods').set({ methods: newMethods }, { merge: true });
+        await db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/settings`).doc('paymentMethods').set({ methods: newMethods }, { merge: true });
     };
 
     // ==========================================
@@ -171,7 +171,7 @@ function Vendas({ stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNewDayDate,
         setAcertoResultados([]);
         
         try {
-            const snap = await db.collection(`artifacts/tribo-burger-financeiro/users/${user.uid}/delivery_orders`)
+            const snap = await db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/delivery_orders`)
                                  .orderBy('createdAt', 'desc')
                                  .limit(300)
                                  .get();
@@ -239,7 +239,7 @@ function Vendas({ stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNewDayDate,
         if (totalSomado === 0) return alert("Nenhum valor novo para lançar.");
 
         try {
-            await db.collection(`artifacts/tribo-burger-financeiro/users/${user.uid}/dailyRecords`)
+            await db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/dailyRecords`)
                 .doc(acertoDate)
                 .set(updates, { merge: true });
 
@@ -372,7 +372,7 @@ function Vendas({ stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNewDayDate,
                         <input type="date" className="font-bold bg-transparent outline-none border-0 text-[10px] md:text-sm flex-1 md:flex-none text-slate-700" value={newDayDate} onChange={e=>setNewDayDate(e.target.value)} />
                         <button type="button" onClick={()=>{
                             if (!user) return alert("Usuário não autenticado.");
-                            db.collection(`artifacts/tribo-burger-financeiro/users/${user.uid}/dailyRecords`).doc(newDayDate).set({initialized:true},{merge:true})
+                            db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/dailyRecords`).doc(newDayDate).set({initialized:true},{merge:true})
                         }} className="bg-slate-900 text-emerald-400 px-3 py-1.5 rounded-lg font-black uppercase text-[10px] md:text-sm whitespace-nowrap hover:bg-black transition-colors shadow-sm">Abrir Dia</button>
                     </div>
                 </div>
@@ -436,8 +436,8 @@ function Vendas({ stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNewDayDate,
                                         </td>
                                         
                                         <td data-label="Total do Dia" className="p-2 md:bg-amber-50 font-black text-slate-900 text-right md:text-center border-b md:border-b-0 border-slate-100">{formatMoney(totalDia)}</td>
-                                        <td data-label="Total de Pedidos" className="p-0 border-b md:border-b-0 md:border-r border-slate-100 md:bg-blue-50/30"><DailyInput dateStr={d} field="qtdPedidos" initialValue={r.qtdPedidos} activeUid={user?.uid} className="!text-blue-700" placeholder="0" /></td>
-                                        <td data-label="Clientes Novos" className="p-0 border-b md:border-b-0 md:border-r border-slate-100 md:bg-fuchsia-50/30"><DailyInput dateStr={d} field="clientesNovos" initialValue={r.clientesNovos} activeUid={user?.uid} className="!text-fuchsia-700" placeholder="0" /></td>
+                                        <td data-label="Total de Pedidos" className="p-0 border-b md:border-b-0 md:border-r border-slate-100 md:bg-blue-50/30"><DailyInput dateStr={d} field="qtdPedidos" initialValue={r.qtdPedidos} activeUid={donoUid} className="!text-blue-700" placeholder="0" /></td>
+                                        <td data-label="Clientes Novos" className="p-0 border-b md:border-b-0 md:border-r border-slate-100 md:bg-fuchsia-50/30"><DailyInput dateStr={d} field="clientesNovos" initialValue={r.clientesNovos} activeUid={donoUid} className="!text-fuchsia-700" placeholder="0" /></td>
                                         <td data-label="Ticket Médio" className="p-2 border-b md:border-b-0 md:border-r border-slate-100 md:bg-blue-50/50 font-black text-blue-900 text-right md:text-center">{formatMoney(p(r.qtdPedidos) > 0 ? totalDia / p(r.qtdPedidos) : 0)}</td>
                                         
                                         {/* COLUNA DE AÇÕES COM BOTÃO DE ACERTO AUTOMÁTICO */}
@@ -461,7 +461,7 @@ function Vendas({ stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNewDayDate,
 
                                         {(paymentMethods || []).map(m => (
                                             <td key={m.id} data-label={m.name} className="p-0 border-b md:border-b-0 md:border-r border-slate-100 hover:bg-slate-50">
-                                                <DailyInput dateStr={d} field={m.id} initialValue={r[m.id]} activeUid={user?.uid} placeholder="0,00" />
+                                                <DailyInput dateStr={d} field={m.id} initialValue={r[m.id]} activeUid={donoUid} placeholder="0,00" />
                                             </td>
                                         ))}
                                     </tr>

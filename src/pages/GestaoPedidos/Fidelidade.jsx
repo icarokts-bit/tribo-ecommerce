@@ -23,7 +23,7 @@ const ToggleSwitch = ({ checked, onChange }) => (
     </label>
 );
 
-export default function Fidelidade() {
+export default function Fidelidade({ donoUid }) {
     const [activeTab, setActiveTab] = useState('recompensas'); 
     const [settings, setSettings] = useState({});
     const [catalogItems, setCatalogItems] = useState([]);
@@ -83,18 +83,17 @@ export default function Fidelidade() {
     };
 
     useEffect(() => {
-        const user = auth.currentUser;
-        if (!user) return;
+        if (!donoUid) return;
 
         const fetchData = async () => {
             try {
-                const stateDoc = await db.doc(`artifacts/tribo-burger-financeiro/users/${user.uid}/cmv_data/state`).get();
+                const stateDoc = await db.doc(`artifacts/tribo-burger-financeiro/users/${donoUid}/cmv_data/state`).get();
                 if (stateDoc.exists && stateDoc.data().settings) setSettings(stateDoc.data().settings);
 
-                const catDoc = await db.doc(`artifacts/tribo-burger-financeiro/users/${user.uid}/delivery/catalog_state`).get();
+                const catDoc = await db.doc(`artifacts/tribo-burger-financeiro/users/${donoUid}/delivery/catalog_state`).get();
                 if (catDoc.exists && catDoc.data().products) setCatalogItems(catDoc.data().products.filter(p => p.isActive));
 
-                const unsubOrders = db.collection(`artifacts/tribo-burger-financeiro/users/${user.uid}/delivery_orders`)
+                const unsubOrders = db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/delivery_orders`)
                     .onSnapshot(snapshot => {
                         const fetchedAllOrders = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                         setAllOrders(fetchedAllOrders);
@@ -108,7 +107,7 @@ export default function Fidelidade() {
                         setFilteredOrders(filtered);
                     });
 
-                const unsubCustomers = db.collection(`artifacts/tribo-burger-financeiro/users/${user.uid}/delivery_customers`)
+                const unsubCustomers = db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/delivery_customers`)
                     .onSnapshot(snapshot => {
                         const rawCustomers = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                         setCustomers(rawCustomers);
@@ -124,7 +123,7 @@ export default function Fidelidade() {
         };
 
         fetchData();
-    }, [startDate, endDate]);
+    }, [startDate, endDate, donoUid]);
 
     const unifiedCustomersList = useMemo(() => {
         if (!allOrders.length || !customers.length) return [];
@@ -188,9 +187,8 @@ export default function Fidelidade() {
 
     const saveSettings = async (newSettings) => {
         setSettings(newSettings);
-        const user = auth.currentUser;
-        if (!user) return;
-        await db.doc(`artifacts/tribo-burger-financeiro/users/${user.uid}/cmv_data/state`).set({ settings: newSettings }, { merge: true });
+        if (!donoUid) return;
+        await db.doc(`artifacts/tribo-burger-financeiro/users/${donoUid}/cmv_data/state`).set({ settings: newSettings }, { merge: true });
     };
 
     const updateSetting = (campo, valor) => {
@@ -262,8 +260,7 @@ export default function Fidelidade() {
         const pts = parseInt(pontuadorPoints);
         if (isNaN(pts) || pts <= 0) { alert("Digite uma quantidade válida de pontos."); return; }
 
-        const user = auth.currentUser;
-        if (!user) return;
+        if (!donoUid) return;
 
         const isAdd = pontuadorTab === 'add';
         const finalPoints = isAdd ? pts : -pts;
@@ -282,8 +279,8 @@ export default function Fidelidade() {
         };
 
         try {
-            await db.collection(`artifacts/tribo-burger-financeiro/users/${user.uid}/delivery_orders`).add(manualOrder);
-            await db.collection(`artifacts/tribo-burger-financeiro/users/${user.uid}/delivery_customers`).doc(pontuadorSelectedClient.id).update({
+            await db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/delivery_orders`).add(manualOrder);
+            await db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/delivery_customers`).doc(pontuadorSelectedClient.id).update({
                 manualPoints: firebase.firestore.FieldValue.increment(finalPoints)
             });
 

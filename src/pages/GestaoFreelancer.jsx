@@ -4,7 +4,7 @@ import firebase from 'firebase/compat/app';
 import 'firebase/compat/firestore';
 import 'firebase/compat/auth';
 
-export default function GestaoFreelancer() {
+export default function GestaoFreelancer({ donoUid }) {
     const [funcionarios, setFuncionarios] = useState([]);
     const [contas, setContas] = useState([]);
     const [historico, setHistorico] = useState([]);
@@ -19,11 +19,10 @@ export default function GestaoFreelancer() {
     const [isSaving, setIsSaving] = useState(false);
 
     const db = firebase.firestore();
-    const currentUser = firebase.auth().currentUser;
 
     useEffect(() => {
-        if (!currentUser) return;
-        const basePath = `artifacts/tribo-burger-financeiro/users/${currentUser.uid}`;
+        if (!donoUid) return;
+        const basePath = `artifacts/tribo-burger-financeiro/users/${donoUid}`;
 
         // 1. Busca Funcionários (Você pode listar todos e selecionar quem fez o freela)
         const unsubFunc = db.collection(`${basePath}/funcionarios`)
@@ -55,7 +54,7 @@ export default function GestaoFreelancer() {
             });
 
         return () => { unsubFunc(); unsubContas(); unsubHist(); };
-    }, [currentUser, db]);
+    }, [donoUid, db]);
 
     const handleSelecionarFuncionario = (id) => {
         setFuncionarioId(id);
@@ -67,7 +66,7 @@ export default function GestaoFreelancer() {
 
     const handleLancarPagamento = async (e) => {
         e.preventDefault();
-        if (!currentUser) return;
+        if (!donoUid) return;
         setIsSaving(true);
 
         const diaria = parseFloat(valorDiaria.replace(',', '.')) || 0;
@@ -85,7 +84,7 @@ export default function GestaoFreelancer() {
         const descricaoFinal = observacao.trim() ? `Diária Freela: ${nomeFreela} (${observacao.trim()})` : `Diária Freela: ${nomeFreela}`;
 
         try {
-            const transacaoRef = db.collection(`artifacts/tribo-burger-financeiro/users/${currentUser.uid}/transactions`).doc();
+            const transacaoRef = db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/transactions`).doc();
             const timestamp = new Date().toISOString();
 
             await transacaoRef.set({
