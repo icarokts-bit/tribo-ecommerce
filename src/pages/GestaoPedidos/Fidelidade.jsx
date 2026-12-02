@@ -275,7 +275,7 @@ export default function Fidelidade({ donoUid }) {
             clientId: pontuadorSelectedClient.id,
             manualPoints: finalPoints,
             total: 0,
-            userName: user.displayName || 'Sistema'
+            userName: auth.currentUser?.displayName || 'Sistema'
         };
 
         try {
