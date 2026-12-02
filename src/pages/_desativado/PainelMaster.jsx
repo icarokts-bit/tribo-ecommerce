@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import Icon from '../components/Icon'; 
-import { db } from '../firebase'; 
+import Icon from '../../components/Icon'; 
+import { db } from '../../firebase'; 
 
 function PainelMaster({ usuarioLogado }) {
     const [usuarios, setUsuarios] = useState([]);

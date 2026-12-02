@@ -7,3 +7,4 @@ dist/
 serviceAccountKey.json
 *firebase-adminsdk*.json
 *.local
+diagnostico*.json

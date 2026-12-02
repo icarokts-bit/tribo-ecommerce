@@ -1,16 +1,47 @@
-# React + Vite
+# Tribo Sistemas — ERP + E-commerce
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+ERP SaaS para lojistas: financeiro, RH, gestão de pedidos e vitrine online por loja.
 
-Currently, two official plugins are available:
+- **Front:** React 19 + Vite + Tailwind, hospedado na Vercel (push na `main` publica).
+- **Back:** Firebase (Auth, Firestore, Cloud Functions v2) — projeto `tribo-ecommerce`, plano Blaze.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Estrutura
 
-## React Compiler
+| Caminho | O que é |
+|---|---|
+| `src/App.jsx` | Rotas, menu lateral e dados globais do ERP (`erpProps`) |
+| `src/pages/Cardapio.jsx` + `templates/` | Vitrine pública em `/:slug` |
+| `src/pages/Financeiro/`, `GestaoPedidos/` | Módulos do painel `/admin/*` |
+| `src/pages/_desativado/` | Telas de assinatura do SaaS, guardadas para religar (ver LEIAME) |
+| `src/utils/acesso.js` | Regra de login: e-mail verificado e crachá de funcionário |
+| `functions/index.js` | Cloud Functions: clientes e pedidos da vitrine, funcionários, domínio |
+| `firestore.rules` | Regras de segurança do banco |
+| `scripts/` | Scripts administrativos (Admin SDK) |
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Dados de cada loja ficam em `artifacts/tribo-burger-financeiro/users/{donoUid}/...`.
+Funcionários acessam a loja do dono via `acessos_funcionarios/{uid}` (criado só pelo servidor).
 
-## Expanding the Oxlint configuration
+## Desenvolvimento
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+```bash
+npm install
+npm run dev      # http://localhost:5173
+npm run lint
+npm run build
+```
+
+## Deploy — ordem importa
+
+1. `npx firebase-tools deploy --only functions:default`
+2. Push na `main` (Vercel publica o front)
+3. `npx firebase-tools deploy --only firestore:rules`
+
+Se o front for publicado antes das functions, a vitrine para de funcionar.
+
+## Credenciais
+
+Nunca commitar chaves de service account. Scripts em `scripts/` e `setupDB.cjs` usam:
+
+```powershell
+$env:GOOGLE_APPLICATION_CREDENTIALS="C:\caminho\fora\do\projeto\chave.json"
+```

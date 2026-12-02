@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import Icon from '../components/Icon';
-import SupportWidget from '../components/SupportWidget'; // <-- IMPORTAMOS O BOTÃO AQUI
+import Icon from '../../components/Icon';
+import SupportWidget from './SupportWidget'; // <-- IMPORTAMOS O BOTÃO AQUI
 
 export default function Bloqueio({ assinatura, handleLogout }) {
     const [abaPlano, setAbaPlano] = useState('completo');

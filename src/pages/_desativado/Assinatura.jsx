@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import Icon from '../components/Icon';
+import Icon from '../../components/Icon';
 
 function Assinatura({ assinatura, user }) {
     const [abaPlano, setAbaPlano] = useState('completo');

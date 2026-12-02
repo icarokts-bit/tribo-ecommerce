@@ -7,10 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "oxlint src functions/index.js setupDB.cjs"
+    "lint": "oxlint src functions/index.js setupDB.cjs scripts"
   },
   "dependencies": {
-    "cors": "^2.8.6",
     "firebase": "^12.15.0",
     "firebase-admin": "^14.5.0",
     "lucide-react": "^1.23.0",

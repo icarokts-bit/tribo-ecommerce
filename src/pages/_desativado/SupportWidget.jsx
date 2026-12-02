@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import Icon from './Icon';
+import Icon from '../../components/Icon';
 import firebase from 'firebase/compat/app';
 import 'firebase/compat/functions';
 

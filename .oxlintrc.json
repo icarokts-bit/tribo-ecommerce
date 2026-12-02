@@ -8,6 +8,6 @@
     "react/only-export-components": ["warn", { "allowConstantExport": true }]
   },
   "overrides": [
-    { "files": ["functions/**", "n/**", "*.cjs"], "env": { "node": true, "browser": false } }
+    { "files": ["functions/**", "n/**", "scripts/**", "*.cjs"], "env": { "node": true, "browser": false } }
   ]
 }
