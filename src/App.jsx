@@ -1,8 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import { auth, db } from './firebase';
 import Icon from './components/Icon';
 import { carregarPermissoes, podeEntrarSemVerificar } from './utils/acesso';
+import { p, getLocalDateStr, getLocalMonthStr } from './utils/finance';
+import useFinanceiro from './hooks/useFinanceiro';
+import { LancarCaixaModal, LiquidacaoModal, reabrirCaixa } from './components/ModaisFinanceiros';
+
+// Telas que usam o seletor de mês do topo
+const ROTAS_COM_MES = ['lancamentos', 'vendas', 'a-receber', 'a-pagar', 'extrato', 'dre', 'resultados', 'relatorios', 'custos-rh'];
 
 // ==========================================
 // IMPORTAÇÕES DAS PÁGINAS E MÓDULOS
@@ -90,9 +96,16 @@ export const modulosSaaS = [
 // ==========================================
 // COMPONENTE DE LAYOUT (MENU LATERAL)
 // ==========================================
-function AdminLayout({ children, user }) {
+function AdminLayout({ children, user, filterMonth, setFilterMonth, modais, liqTx, setLiqTx }) {
   const location = useLocation();
-  
+  const navigate = useNavigate();
+  const rotaAtual = location.pathname.replace('/admin/', '').split('/')[0];
+
+  // Fatura de cartão não se liquida aqui: vai para a tela de Faturas
+  useEffect(() => {
+      if (liqTx?.isInvoice) { setLiqTx(null); navigate('/admin/cartoes'); }
+  }, [liqTx, setLiqTx, navigate]);
+
   const groupedModules = modulosSaaS.reduce((acc, modulo) => {
       if (!acc[modulo.group]) acc[modulo.group] = [];
       acc[modulo.group].push(modulo);
@@ -143,8 +156,19 @@ function AdminLayout({ children, user }) {
           </aside>
 
           <main className="flex-1 flex flex-col min-w-0 overflow-y-auto p-4 md:p-6 relative custom-scrollbar">
+              {ROTAS_COM_MES.includes(rotaAtual) && (
+                  <div className="flex justify-end items-center mb-4 print:hidden">
+                      <label className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-1.5 shadow-sm">
+                          <Icon name="calendar" size={14} className="text-slate-400" />
+                          <span className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Mês</span>
+                          <input type="month" value={filterMonth} onChange={e => e.target.value && setFilterMonth(e.target.value)}
+                              className="font-black text-sm text-slate-700 outline-none bg-transparent" />
+                      </label>
+                  </div>
+              )}
               {children}
           </main>
+          {modais}
 
           <style>{`
               .custom-scrollbar::-webkit-scrollbar { width: 4px; }
@@ -187,6 +211,13 @@ function App() {
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
   const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth());
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+
+  // Financeiro: mês filtrado, caixa diário e modais
+  const [filterMonth, setFilterMonth] = useState(getLocalMonthStr());
+  const [newDayDate, setNewDayDate] = useState(getLocalDateStr());
+  const [caixaModal, setCaixaModal] = useState(null);
+  const [liqTx, setLiqTx] = useState(null);
+  const [supForm, setSupForm] = useState('');
 
   // Restaura a sessão (inclusive após F5) já com as permissões do crachá do funcionário.
   useEffect(() => {
@@ -300,6 +331,16 @@ function App() {
       } catch (err) { console.error("Erro ao excluir:", err); }
   };
 
+  const { dailyRecords, paymentMethods, salesDays, stats, columnTotals } =
+      useFinanceiro({ donoUid, filterMonth, cmvSettings, transactions });
+
+  const addSup = async (e) => {
+      e.preventDefault();
+      if (!supForm.trim() || !donoUid) return;
+      await db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/suppliers`).add({ name: supForm.trim() });
+      setSupForm('');
+  };
+
   // Pacote de propriedades injetado em todas as páginas
   const erpProps = {
       user, permissoes, donoUid,
@@ -311,8 +352,22 @@ function App() {
       searchQuery, setSearchQuery, typeFilter, setTypeFilter, statusFilter, setStatusFilter,
       accFilter, setAccFilter, isCatMenuOpen, setIsCatMenuOpen, catFilter, setCatFilter,
       handleSaveTx, executeDelete, deleteConfirmId, setDeleteConfirmId,
-      selectedMonth, setSelectedMonth, selectedYear, setSelectedYear
+      selectedMonth, setSelectedMonth, selectedYear, setSelectedYear,
+      // Financeiro (caixa diário, contas, fornecedores)
+      p, filterMonth, setFilterMonth, dailyRecords, paymentMethods, salesDays, stats, columnTotals,
+      newDayDate, setNewDayDate,
+      openDailyLaunch: (date, record) => setCaixaModal({ date, record }),
+      reopenDailyLaunch: (date) => reabrirCaixa(donoUid, date).catch(err => alert('Erro ao reabrir: ' + err.message)),
+      openLiquidation: setLiqTx,
+      supForm, setSupForm, addSup
   };
+
+  const modaisFinanceiros = (
+      <>
+          {caixaModal && <LancarCaixaModal dados={caixaModal} onClose={() => setCaixaModal(null)} donoUid={donoUid} paymentMethods={paymentMethods} accounts={accounts} />}
+          {liqTx && !liqTx.isInvoice && <LiquidacaoModal transacao={liqTx} onClose={() => setLiqTx(null)} donoUid={donoUid} accounts={accounts} />}
+      </>
+  );
 
   if (loading) return <div className="min-h-screen bg-slate-900 flex items-center justify-center"><span className="text-white font-black tracking-widest uppercase">Carregando Sistema...</span></div>;
 
@@ -324,7 +379,8 @@ function App() {
         <Route path="/login" element={!user ? <Login onLogin={(u, p) => { setUser(u); setPermissoes(p); }} /> : <Navigate to="/admin/pedidos" replace />} />
 
         <Route path="/admin/*" element={user ? (
-            <AdminLayout user={user}>
+            <AdminLayout user={user} filterMonth={filterMonth} setFilterMonth={setFilterMonth}
+                modais={modaisFinanceiros} liqTx={liqTx} setLiqTx={setLiqTx}>
               <Routes>
                 <Route path="/" element={<Navigate to="pedidos" replace />} />
                 
