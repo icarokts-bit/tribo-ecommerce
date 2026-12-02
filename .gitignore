@@ -3,3 +3,7 @@ tribo-burger-erp/node_modules/
 dist/
 .env
 .env.local
+# Credenciais do Firebase Admin (NUNCA commitar)
+serviceAccountKey.json
+*firebase-adminsdk*.json
+*.local

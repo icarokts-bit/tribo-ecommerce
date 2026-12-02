@@ -1,11 +1,14 @@
-const { initializeApp, cert } = require("firebase-admin/app");
+const { initializeApp, applicationDefault } = require("firebase-admin/app");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
-const serviceAccount = require("./serviceAccountKey.json");
 
-// Inicializa o Admin SDK com a sintaxe nova
-initializeApp({
-  credential: cert(serviceAccount)
-});
+// A chave NÃO fica mais no projeto. Antes de rodar, aponte para ela (fora do repositório):
+//   PowerShell: $env:GOOGLE_APPLICATION_CREDENTIALS="C:\caminho\seguro\chave.json"; node setupDB.cjs
+if (!process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+  console.error("❌ Defina GOOGLE_APPLICATION_CREDENTIALS com o caminho da chave de serviço.");
+  process.exit(1);
+}
+
+initializeApp({ credential: applicationDefault() });
 
 const db = getFirestore();
 
