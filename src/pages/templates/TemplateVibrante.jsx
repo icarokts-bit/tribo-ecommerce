@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import Icon from '../../components/Icon';
-import { db } from '../../firebase';
+import { db, functions } from '../../firebase';
+
+// Toda leitura/escrita de clientes e pedidos passa pelo servidor (Cloud Functions).
+const chamarServidor = (nome, dados) => functions.httpsCallable(nome)(dados).then(r => r.data);
 
 const IMAGEM_PADRAO_BANNER_SECUNDARIO = "https://images.unsplash.com/photo-1631541909061-71e349d1f203?auto=format&fit=crop&w=600&q=80";
 
@@ -83,6 +86,7 @@ export default function TemplateVibrante({ loja, produtos: propProdutos = [], ca
 
     // Estado do Cliente Logado + Pedidos Sincronizados com Firebase
     const [clienteLogado, setClienteLogado] = useState(null);
+    const [tokenCliente, setTokenCliente] = useState(null);
     const [mensagemTopo, setMensagemTopo] = useState('');
     const [meusPedidos, setMeusPedidos] = useState([]);
     const [carregandoPedidos, setCarregandoPedidos] = useState(false);
@@ -233,56 +237,55 @@ export default function TemplateVibrante({ loja, produtos: propProdutos = [], ca
         if (cli.uf) setCheckoutUf(cli.uf);
     };
 
+    const chaveSessao = `sessao_cliente_${uidLoja}`;
+
+    const guardarSessao = (cliente, token) => {
+        setClienteLogado(cliente);
+        if (token) setTokenCliente(token);
+        preencherEstadosComCliente(cliente);
+        localStorage.setItem(chaveSessao, JSON.stringify({ cliente, token: token || tokenCliente }));
+    };
+
     useEffect(() => {
-        const salvo = localStorage.getItem(`cliente_${uidLoja}`);
-        if (salvo) {
-            try {
-                const parsed = JSON.parse(salvo);
-                setClienteLogado(parsed);
-                preencherEstadosComCliente(parsed);
-            } catch (e) {}
+        // Versões antigas guardavam o cadastro completo (com senha) no navegador: descarta.
+        localStorage.removeItem(`cliente_${uidLoja}`);
+        try {
+            const salvo = JSON.parse(localStorage.getItem(chaveSessao) || 'null');
+            if (salvo?.token && salvo?.cliente) {
+                setClienteLogado(salvo.cliente);
+                setTokenCliente(salvo.token);
+                preencherEstadosComCliente(salvo.cliente);
+            }
+        } catch {
+            localStorage.removeItem(chaveSessao);
         }
     }, [uidLoja]);
 
-    // Escuta em tempo real dos pedidos do cliente no Firebase
+    // Pedidos do cliente: o servidor devolve só os pedidos dele (atualiza a cada 60s)
     useEffect(() => {
-        if (!uidLoja || !clienteLogado) {
+        if (!uidLoja || !tokenCliente) {
             setMeusPedidos([]);
             return;
         }
-
+        let ativo = true;
+        const carregar = async () => {
+            try {
+                const { pedidos } = await chamarServidor('meusPedidos', { lojaId: uidLoja, token: tokenCliente });
+                if (ativo) setMeusPedidos(pedidos || []);
+            } catch (err) {
+                if (err?.code === 'functions/unauthenticated' && ativo) {
+                    setClienteLogado(null);
+                    setTokenCliente(null);
+                    localStorage.removeItem(chaveSessao);
+                }
+            }
+            if (ativo) setCarregandoPedidos(false);
+        };
         setCarregandoPedidos(true);
-        const emailCli = String(clienteLogado.email || '').toLowerCase().trim();
-        const foneCli = String(clienteLogado.telefone || clienteLogado.phone || clienteLogado.whatsapp || '').replace(/\D/g, '');
-        const idCli = clienteLogado.id;
-
-        const unsub = db.collection(`artifacts/tribo-burger-financeiro/users/${uidLoja}/orders`)
-            .onSnapshot(snap => {
-                const todos = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-
-                const doCliente = todos.filter(ped => {
-                    const pedClientId = ped.clientId || '';
-                    const pedEmail = String(ped.customerEmail || ped.email || '').toLowerCase().trim();
-                    const pedFone = String(ped.customerPhone || ped.telefone || ped.phone || '').replace(/\D/g, '');
-
-                    if (idCli && pedClientId === idCli) return true;
-                    if (emailCli && pedEmail && pedEmail === emailCli) return true;
-                    if (foneCli && foneCli.length >= 8 && pedFone && pedFone.includes(foneCli.slice(-8))) return true;
-                    return false;
-                }).sort((a, b) => {
-                    const tA = a.timestamp || new Date(a.createdAt || a.dataPedido || 0).getTime();
-                    const tB = b.timestamp || new Date(b.createdAt || b.dataPedido || 0).getTime();
-                    return tB - tA;
-                });
-
-                setMeusPedidos(doCliente);
-                setCarregandoPedidos(false);
-            }, () => {
-                setCarregandoPedidos(false);
-            });
-
-        return () => unsub();
-    }, [uidLoja, clienteLogado]);
+        carregar();
+        const timer = setInterval(carregar, 60000);
+        return () => { ativo = false; clearInterval(timer); };
+    }, [uidLoja, tokenCliente, pedidoConfirmado]);
 
     // Busca automática de CEP (ViaCEP) + cálculo de frete
     const consultarCepViaCep = async (cepValor, destino = 'checkout') => {
@@ -380,26 +383,11 @@ export default function TemplateVibrante({ loja, produtos: propProdutos = [], ca
 
     const formatMoney = (val) => Number(val || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-    const montarEnderecoFormatado = (rua, numero, compl, bairro, cidade, uf, cep) => {
-        const partes = [
-            rua ? `${rua}${numero ? `, ${numero}` : ''}` : '',
-            compl ? `(${compl})` : '',
-            bairro || '',
-            cidade ? `${cidade}${uf ? ` - ${uf}` : ''}` : '',
-            cep ? `CEP: ${cep}` : ''
-        ].filter(Boolean);
-        return partes.join(' • ');
-    };
-
-    // Cadastro e Login de Clientes
-    const salvarClienteNasColecoes = async (clientId, payload) => {
-        const colecoes = ['clientes', 'clients', 'delivery_clients'];
-        await Promise.all(
-            colecoes.map(col =>
-                db.collection(`artifacts/tribo-burger-financeiro/users/${uidLoja}/${col}`).doc(clientId).set(payload, { merge: true })
-            )
-        );
-    };
+    // Cadastro e Login de Clientes (validados no servidor; a senha nunca fica no navegador)
+    const dadosEnderecoReg = () => ({
+        cep: regCep, rua: regRua, numero: regNumero, complemento: regComplemento,
+        bairro: regBairro, cidade: regCidade, uf: regUf
+    });
 
     const handleRegistrarCliente = async (e) => {
         e.preventDefault();
@@ -407,55 +395,17 @@ export default function TemplateVibrante({ loja, produtos: propProdutos = [], ca
 
         setProcessandoAuth(true);
         try {
-            const clientId = crypto.randomUUID();
-            const agora = new Date().toISOString();
-            const endCompleto = montarEnderecoFormatado(regRua, regNumero, regComplemento, regBairro, regCidade, regUf, regCep);
-
-            const novoCliente = {
-                id: clientId,
-                nome: regNome.trim(),
-                name: regNome.trim(),
-                telefone: regWhatsapp.trim(),
-                phone: regWhatsapp.trim(),
-                whatsapp: regWhatsapp.trim(),
-                contato: regWhatsapp.trim(),
-                email: regEmail.trim().toLowerCase(),
-                cep: regCep.trim(),
-                rua: regRua.trim(),
-                numero: regNumero.trim(),
-                complemento: regComplemento.trim(),
-                bairro: regBairro.trim(),
-                cidade: regCidade.trim(),
-                uf: regUf.trim(),
-                endereco: endCompleto,
-                address: endCompleto,
-                enderecoPrincipal: endCompleto,
-                senha: regSenha,
-                password: regSenha,
-                totalGasto: 0,
-                totalSpent: 0,
-                receitaGerada: 0,
-                pedidos: 0,
-                orderCount: 0,
-                totalPedidos: 0,
-                fidelidade: 0,
-                pontos: 0,
-                origem: 'E-commerce',
-                createdAt: agora,
-                updatedAt: agora,
-                dataCadastro: agora
-            };
-
-            await salvarClienteNasColecoes(clientId, novoCliente);
-
-            setClienteLogado(novoCliente);
-            preencherEstadosComCliente(novoCliente);
-            localStorage.setItem(`cliente_${uidLoja}`, JSON.stringify(novoCliente));
+            const { cliente, token } = await chamarServidor('cadastrarCliente', {
+                lojaId: uidLoja, nome: regNome, telefone: regWhatsapp, email: regEmail, senha: regSenha,
+                ...dadosEnderecoReg()
+            });
+            guardarSessao(cliente, token);
+            setRegSenha('');
             setAuthModal({ open: false, mode: 'login' });
-            exibirNotificacao(`Bem-vindo(a), ${novoCliente.nome}! Seu cadastro foi realizado com sucesso.`);
+            exibirNotificacao(`Bem-vindo(a), ${cliente.nome}! Seu cadastro foi realizado com sucesso.`);
         } catch (error) {
             console.error("Erro ao cadastrar cliente:", error);
-            alert("Erro ao realizar cadastro. Verifique sua conexão.");
+            alert(error?.message || "Erro ao realizar cadastro. Verifique sua conexão.");
         }
         setProcessandoAuth(false);
     };
@@ -466,89 +416,44 @@ export default function TemplateVibrante({ loja, produtos: propProdutos = [], ca
         setProcessandoAuth(true);
 
         try {
-            const termo = loginAcesso.trim().toLowerCase();
-            const termoLimpo = loginAcesso.replace(/\D/g, '');
-
-            let encontrado = null;
-            const colecoesBusca = ['clientes', 'clients', 'delivery_clients'];
-
-            for (const nomeCol of colecoesBusca) {
-                const snap = await db.collection(`artifacts/tribo-burger-financeiro/users/${uidLoja}/${nomeCol}`).get();
-                snap.docs.forEach(doc => {
-                    const d = doc.data();
-                    const emailDoc = (d.email || '').toLowerCase();
-                    const foneDoc = String(d.telefone || d.phone || d.whatsapp || '').replace(/\D/g, '');
-                    const senhaDoc = d.senha || d.password || '';
-
-                    const bateUsuario = (emailDoc && emailDoc === termo) || (foneDoc && termoLimpo && foneDoc.includes(termoLimpo));
-                    const bateSenha = !senhaDoc || senhaDoc === loginSenha;
-
-                    if (bateUsuario && bateSenha && !encontrado) {
-                        encontrado = { id: doc.id, ...d };
-                    }
-                });
-                if (encontrado) break;
-            }
-
-            if (encontrado) {
-                setClienteLogado(encontrado);
-                preencherEstadosComCliente(encontrado);
-                localStorage.setItem(`cliente_${uidLoja}`, JSON.stringify(encontrado));
-                setAuthModal({ open: false, mode: 'login' });
-                exibirNotificacao(`Olá novamente, ${encontrado.nome || encontrado.name}! Login efetuado com sucesso.`);
-            } else {
-                alert("Cliente não encontrado ou senha incorreta. Caso não tenha conta, clique na aba 'Quero me Cadastrar'.");
-            }
+            const { cliente, token } = await chamarServidor('loginCliente', {
+                lojaId: uidLoja, login: loginAcesso, senha: loginSenha
+            });
+            guardarSessao(cliente, token);
+            setLoginSenha('');
+            setAuthModal({ open: false, mode: 'login' });
+            exibirNotificacao(`Olá novamente, ${cliente.nome || cliente.name}! Login efetuado com sucesso.`);
         } catch (error) {
             console.error("Erro no login:", error);
-            alert("Erro ao validar acesso.");
+            alert(error?.message || "Erro ao validar acesso.");
         }
         setProcessandoAuth(false);
     };
 
     const handleAtualizarMeuCadastro = async (e) => {
         e.preventDefault();
-        if (!clienteLogado || !uidLoja) return;
+        if (!clienteLogado || !uidLoja || !tokenCliente) return;
         setProcessandoAuth(true);
 
         try {
-            const endCompleto = montarEnderecoFormatado(regRua, regNumero, regComplemento, regBairro, regCidade, regUf, regCep);
-            const atualizado = {
-                ...clienteLogado,
-                nome: regNome.trim(),
-                name: regNome.trim(),
-                telefone: regWhatsapp.trim(),
-                phone: regWhatsapp.trim(),
-                whatsapp: regWhatsapp.trim(),
-                email: regEmail.trim().toLowerCase(),
-                cep: regCep.trim(),
-                rua: regRua.trim(),
-                numero: regNumero.trim(),
-                complemento: regComplemento.trim(),
-                bairro: regBairro.trim(),
-                cidade: regCidade.trim(),
-                uf: regUf.trim(),
-                endereco: endCompleto,
-                address: endCompleto,
-                enderecoPrincipal: endCompleto,
-                updatedAt: new Date().toISOString()
-            };
-
-            await salvarClienteNasColecoes(clienteLogado.id, atualizado);
-            setClienteLogado(atualizado);
-            preencherEstadosComCliente(atualizado);
-            localStorage.setItem(`cliente_${uidLoja}`, JSON.stringify(atualizado));
+            const { cliente } = await chamarServidor('atualizarCliente', {
+                lojaId: uidLoja, token: tokenCliente,
+                nome: regNome, telefone: regWhatsapp, email: regEmail, ...dadosEnderecoReg()
+            });
+            guardarSessao(cliente);
             exibirNotificacao("Seus dados e endereço foram atualizados com sucesso!");
             setClientAreaModal({ ...clientAreaModal, open: false });
         } catch (error) {
-            alert("Erro ao atualizar dados.");
+            alert(error?.message || "Erro ao atualizar dados.");
         }
         setProcessandoAuth(false);
     };
 
     const handleLogout = () => {
+        if (tokenCliente) chamarServidor('sairCliente', { lojaId: uidLoja, token: tokenCliente }).catch(() => {});
         setClienteLogado(null);
-        localStorage.removeItem(`cliente_${uidLoja}`);
+        setTokenCliente(null);
+        localStorage.removeItem(chaveSessao);
         setUserMenuOpen(false);
         exibirNotificacao("Você saiu da sua conta.");
     };
@@ -599,7 +504,10 @@ export default function TemplateVibrante({ loja, produtos: propProdutos = [], ca
             if (existe) {
                 return prev.map(item => item.id === cartItemId ? { ...item, qtd: item.qtd + 1 } : item);
             }
-            return [...prev, { ...produto, id: cartItemId, productIdOriginal: produto.id, name: nomeExibicao, sellingPrice: precoUnitario, qtd: 1 }];
+            const variacoes = variacoesEscolhidas
+                ? Object.fromEntries(Object.entries(variacoesEscolhidas).map(([grupo, opt]) => [grupo, opt.name]))
+                : {};
+            return [...prev, { ...produto, id: cartItemId, productIdOriginal: produto.id, name: nomeExibicao, sellingPrice: precoUnitario, variacoes, qtd: 1 }];
         });
 
         if (abrirModalCarrinho) {
@@ -634,9 +542,6 @@ export default function TemplateVibrante({ loja, produtos: propProdutos = [], ca
         const foneFinal = (checkoutTelefone || clienteLogado?.telefone || clienteLogado?.phone || '').trim();
         const emailFinal = (checkoutEmail || clienteLogado?.email || '').trim().toLowerCase();
         const cepFinal = checkoutCep.trim();
-        const enderecoFormatado = montarEnderecoFormatado(
-            checkoutRua, checkoutNumero, checkoutComplemento, checkoutBairro, checkoutCidade, checkoutUf, cepFinal
-        );
 
         if (!nomeFinal || !foneFinal || !cepFinal || !checkoutRua || !checkoutNumero) {
             return alert("Por favor, preencha Nome, WhatsApp, CEP, Rua e Número para o envio do produto.");
@@ -644,158 +549,34 @@ export default function TemplateVibrante({ loja, produtos: propProdutos = [], ca
 
         setEnviandoPedido(true);
         try {
-            const orderId = crypto.randomUUID();
-            const agora = new Date().toISOString();
-            const idCli = clienteLogado?.id || foneFinal.replace(/\D/g, '') || crypto.randomUUID();
-
-            const counterRef = db.doc(`artifacts/tribo-burger-financeiro/users/${uidLoja}/settings/order_counter`);
-            let codigoCurto = '0001';
-            try {
-                const proximoNumero = await db.runTransaction(async (transaction) => {
-                    const doc = await transaction.get(counterRef);
-                    const atual = doc.exists ? Number(doc.data().lastOrderNumber || 0) : 0;
-                    const novo = atual + 1;
-                    transaction.set(counterRef, { lastOrderNumber: novo, updatedAt: agora }, { merge: true });
-                    return novo;
-                });
-                codigoCurto = String(proximoNumero).padStart(4, '0');
-            } catch (errCounter) {
-                const snapCounter = await counterRef.get();
-                const prox = (snapCounter.exists ? Number(snapCounter.data().lastOrderNumber || 0) : 0) + 1;
-                await counterRef.set({ lastOrderNumber: prox, updatedAt: agora }, { merge: true });
-                codigoCurto = String(prox).padStart(4, '0');
-            }
-
-            const itensFormatados = carrinho.map(item => ({
-                id: item.productIdOriginal || item.id,
-                productId: item.productIdOriginal || item.id,
-                name: item.name,
-                nome: item.name,
-                sku: item.sku || '',
-                price: Number(item.sellingPrice || item.price || 0),
-                preco: Number(item.sellingPrice || item.price || 0),
-                unitPrice: Number(item.sellingPrice || item.price || 0),
-                quantity: Number(item.qtd),
-                quantidade: Number(item.qtd),
-                qtd: Number(item.qtd),
-                total: Number(item.sellingPrice || 0) * Number(item.qtd),
-                imageUrl: item.imageUrl || ''
-            }));
-
-            const resumoTexto = carrinho.map(i => `${i.qtd}x ${i.name}`).join(', ');
-
-            const payloadPedido = {
-                id: orderId,
-                tipoRegistro: 'pedido',
-                isQuote: false,
-                orderNumber: codigoCurto,
-                numeroPedido: codigoCurto,
-                codigo: codigoCurto,
-                clientId: idCli,
-                customerName: nomeFinal,
-                clienteNome: nomeFinal,
-                nomeCliente: nomeFinal,
-                nome: nomeFinal,
-                customerPhone: foneFinal,
-                clienteTelefone: foneFinal,
-                telefone: foneFinal,
-                phone: foneFinal,
-                whatsapp: foneFinal,
-                customerEmail: emailFinal,
-                email: emailFinal,
-                cep: cepFinal,
-                rua: checkoutRua.trim(),
-                numero: checkoutNumero.trim(),
-                complemento: checkoutComplemento.trim(),
-                bairro: checkoutBairro.trim(),
-                cidade: checkoutCidade.trim(),
-                uf: checkoutUf.trim(),
-                address: enderecoFormatado,
-                endereco: enderecoFormatado,
-                deliveryAddress: enderecoFormatado,
-                shippingMethod: checkoutModalidadeFrete,
+            // O servidor recalcula preços, frete e total a partir do catálogo; o navegador só envia o que foi escolhido.
+            const { pedido } = await chamarServidor('criarPedido', {
+                lojaId: uidLoja,
+                token: tokenCliente || undefined,
+                itens: carrinho.map(item => ({
+                    productId: item.productIdOriginal || item.id,
+                    variacoes: item.variacoes || {},
+                    qtd: item.qtd
+                })),
+                nome: nomeFinal, telefone: foneFinal, email: emailFinal,
+                cep: cepFinal, rua: checkoutRua, numero: checkoutNumero, complemento: checkoutComplemento,
+                bairro: checkoutBairro, cidade: checkoutCidade, uf: checkoutUf,
                 modalidadeFrete: checkoutModalidadeFrete,
-                deliveryFee: Number(checkoutValorFrete || 0),
-                taxaEntrega: Number(checkoutValorFrete || 0),
-                valorFrete: Number(checkoutValorFrete || 0),
-                trackingCode: '',
-                codigoRastreio: '',
-                items: itensFormatados,
-                itens: itensFormatados,
-                products: itensFormatados,
-                resumoItens: resumoTexto,
-                subtotal: subtotalCarrinho,
-                total: totalComFrete,
-                valorTotal: totalComFrete,
-                totalAmount: totalComFrete,
-                paymentMethod: checkoutPagamento,
-                formaPagamento: checkoutPagamento,
                 pagamento: checkoutPagamento,
-                notes: checkoutObs.trim(),
-                observacao: checkoutObs.trim(),
-                status: 'novo',
-                orderStatus: 'pending',
-                etapa: 'novo',
-                origem: 'E-commerce',
-                source: 'ecommerce',
-                createdAt: agora,
-                updatedAt: agora,
-                dataPedido: agora,
-                timestamp: Date.now()
-            };
+                observacao: checkoutObs
+            });
 
-            const colecoesPedidos = ['orders', 'pedidos', 'delivery_orders', 'ecommerce_orders'];
-            await Promise.all(
-                colecoesPedidos.map(col =>
-                    db.collection(`artifacts/tribo-burger-financeiro/users/${uidLoja}/${col}`).doc(orderId).set(payloadPedido, { merge: true })
-                )
-            );
-
-            const novoTotalGasto = Number(clienteLogado?.totalGasto || clienteLogado?.totalSpent || 0) + Number(totalComFrete);
-            const novaQtdPedidos = Number(clienteLogado?.pedidos || clienteLogado?.orderCount || 0) + 1;
-
-            const clienteAtualizado = {
-                ...(clienteLogado || {}),
-                id: idCli,
-                nome: nomeFinal,
-                name: nomeFinal,
-                telefone: foneFinal,
-                phone: foneFinal,
-                whatsapp: foneFinal,
-                email: emailFinal,
-                cep: cepFinal,
-                rua: checkoutRua.trim(),
-                numero: checkoutNumero.trim(),
-                complemento: checkoutComplemento.trim(),
-                bairro: checkoutBairro.trim(),
-                cidade: checkoutCidade.trim(),
-                uf: checkoutUf.trim(),
-                endereco: enderecoFormatado,
-                address: enderecoFormatado,
-                enderecoPrincipal: enderecoFormatado,
-                totalGasto: novoTotalGasto,
-                totalSpent: novoTotalGasto,
-                receitaGerada: novoTotalGasto,
-                pedidos: novaQtdPedidos,
-                orderCount: novaQtdPedidos,
-                fidelidade: novaQtdPedidos,
-                pontos: novaQtdPedidos,
-                ultimoPedido: agora,
-                updatedAt: agora,
-                createdAt: clienteLogado?.createdAt || agora
-            };
-
-            await salvarClienteNasColecoes(idCli, clienteAtualizado);
-            setClienteLogado(clienteAtualizado);
-            localStorage.setItem(`cliente_${uidLoja}`, JSON.stringify(clienteAtualizado));
+            if (Math.abs(Number(pedido.total) - Number(totalComFrete)) > 0.009) {
+                exibirNotificacao(`Atenção: o valor final foi atualizado para ${formatMoney(pedido.total)} conforme o catálogo atual.`);
+            }
 
             setCarrinho([]);
             setCheckoutObs('');
-            setPedidoConfirmado(payloadPedido);
-            exibirNotificacao(`Pedido #${codigoCurto} realizado com sucesso!`);
+            setPedidoConfirmado(pedido);
+            exibirNotificacao(`Pedido #${pedido.orderNumber} realizado com sucesso!`);
         } catch (error) {
             console.error("Erro ao finalizar pedido:", error);
-            alert("Ocorreu um erro ao enviar seu pedido. Tente novamente.");
+            alert(error?.message || "Ocorreu um erro ao enviar seu pedido. Tente novamente.");
         }
         setEnviandoPedido(false);
     };

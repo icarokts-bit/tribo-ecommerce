@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import firebase from 'firebase/compat/app';
 import { db } from '../../firebase';
 import Icon from '../../components/Icon';
 
@@ -153,16 +154,16 @@ export default function GestaoDelivery({ user, permissoes, donoUid: propDonoUid 
             };
 
             const settingsCol = db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/settings`);
-            const snap = await settingsCol.get();
+            await settingsCol.doc('loja').set(payload, { merge: true });
 
-            if (snap.empty) {
-                await settingsCol.doc('loja').set(payload, { merge: true });
-            } else {
-                // Atualiza todos os documentos de settings existentes para garantir sincronia imediata
-                await Promise.all(
-                    snap.docs.map(doc => settingsCol.doc(doc.id).set(payload, { merge: true }))
-                );
-            }
+            // O documento com 'linkPersonalizado' é público (vitrine). Versões antigas copiavam o perfil
+            // para todos os settings; removemos o link dos demais para que voltem a ser privados.
+            const snap = await settingsCol.where('linkPersonalizado', '!=', '').get();
+            await Promise.all(
+                snap.docs
+                    .filter(d => d.id !== 'loja')
+                    .map(d => d.ref.update({ linkPersonalizado: firebase.firestore.FieldValue.delete() }))
+            );
 
             setMensagemSucesso('Configurações salvas e publicadas no site com sucesso!');
             setTimeout(() => setMensagemSucesso(''), 4000);

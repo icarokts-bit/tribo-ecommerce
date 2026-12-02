@@ -1,0 +1,46 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Dono da loja ou funcionário ativo vinculado a ela (crachá criado só pelo servidor).
+    function isDonoOuEquipe(lojaUid) {
+      let cracha = /databases/$(database)/documents/acessos_funcionarios/$(request.auth.uid);
+      return request.auth != null && (
+        request.auth.uid == lojaUid ||
+        (exists(cracha) &&
+         get(cracha).data.get('donoUid', '') == lojaUid &&
+         get(cracha).data.get('ativo', true) != false)
+      );
+    }
+
+    // Todos os dados da loja: somente dono e equipe.
+    // Clientes, pedidos, sessões e tentativas de login da vitrine passam pelas Cloud Functions.
+    match /artifacts/tribo-burger-financeiro/users/{lojaUid}/{document=**} {
+      allow read, write: if isDonoOuEquipe(lojaUid);
+    }
+
+    // Vitrine pública: catálogo de produtos.
+    match /artifacts/tribo-burger-financeiro/users/{lojaUid}/delivery/catalog_state {
+      allow read: if true;
+    }
+
+    // Vitrine pública: perfil da loja, localizado pelo link personalizado (/:slug).
+    // Só os documentos de settings que têm linkPersonalizado ficam públicos.
+    match /{path=**}/settings/{docId} {
+      allow read: if resource.data.linkPersonalizado is string;
+    }
+
+    // Crachá do funcionário: ele só lê o próprio. Escrita apenas via Admin SDK.
+    match /acessos_funcionarios/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /empresas/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Todo o resto fica fechado por padrão.
+  }
+}
