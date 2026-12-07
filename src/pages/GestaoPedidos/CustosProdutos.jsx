@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { db } from '../../firebase';
 import Icon from '../../components/Icon';
+import useModulo from '../../hooks/useModulo';
 
 // Tradutor Universal: Evita erro de NaN no Firebase permitindo o uso de vírgula ou ponto
 const safeNum = (val) => {
@@ -12,6 +14,10 @@ const safeNum = (val) => {
 
 export default function CustosProdutos({ user, permissoes, donoUid: propDonoUid }) {
     const donoUid = propDonoUid || permissoes?.donoUid || user?.uid;
+
+    // Tempo de máquina, energia e falhas fazem parte do módulo pago Impressão 3D.
+    // Fichas antigas mantêm os valores já salvos: só não dá para alterar sem o módulo.
+    const sem3d = useModulo('custos3d', donoUid, user) === false;
 
     const [fichas, setFichas] = useState([]);
     const [estoqueInsumos, setEstoqueInsumos] = useState([]);
@@ -152,7 +158,7 @@ export default function CustosProdutos({ user, permissoes, donoUid: propDonoUid 
                 tempoTotalMaquinaMinutos: 0, potenciaWatts: safeNum(configTaxas.potenciaMediaWatts),
                 tarifaKwh: safeNum(configTaxas.tarifaKwh), custoHoraMaquina: safeNum(configTaxas.custoHoraMaquina),
                 tempoManualMinutos: 0, custoHoraMaoDeObra: safeNum(configTaxas.custoHoraMaoDeObra),
-                taxaFalhaPerc: safeNum(configTaxas.taxaFalhaPadrao), embalagemCusto: 0, ingredientes: []
+                taxaFalhaPerc: sem3d ? 0 : safeNum(configTaxas.taxaFalhaPadrao), embalagemCusto: 0, ingredientes: []
             });
         }
         setInsumoSelectId(''); setIngNome(''); setIngUnidade('g'); setIngQtdUsada(''); setIngCustoUnitario('');
@@ -257,6 +263,8 @@ export default function CustosProdutos({ user, permissoes, donoUid: propDonoUid 
             vendaPraticada, lucroBruto, margemPerc
         };
     }, [formData]);
+
+    const custo3dSalvo = resumoCalculado.custoEnergia + resumoCalculado.custoDepreciacaoMaquina + resumoCalculado.custoTaxaFalha;
 
     const aplicarPrecoSugerido = (valorSugerido, markupRef = null) => {
         setFormData(prev => ({
@@ -399,27 +407,33 @@ export default function CustosProdutos({ user, permissoes, donoUid: propDonoUid 
                 </div>
             </header>
 
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
+            <div className={`grid grid-cols-2 gap-4 ${sem3d ? '' : 'sm:grid-cols-5'}`}>
+                {!sem3d && (
                 <div className="bg-white p-4 rounded-2xl border border-slate-200">
                     <span className="text-[10px] font-black uppercase text-amber-600 block">Tarifa de Energia</span>
                     <span className="text-lg font-black text-slate-800">{formatMoney(configTaxas.tarifaKwh)} / kWh</span>
                     <span className="text-[11px] text-slate-400 font-bold block">Potência: {configTaxas.potenciaMediaWatts}W</span>
                 </div>
+                )}
+                {!sem3d && (
                 <div className="bg-white p-4 rounded-2xl border border-slate-200">
                     <span className="text-[10px] font-black uppercase text-blue-600 block">Hora-Máquina</span>
                     <span className="text-lg font-black text-slate-800">{formatMoney(configTaxas.custoHoraMaquina)} / hora</span>
                     <span className="text-[11px] text-slate-400 font-bold block">Depreciação + Manutenção</span>
                 </div>
+                )}
                 <div className="bg-white p-4 rounded-2xl border border-slate-200">
                     <span className="text-[10px] font-black uppercase text-purple-600 block">Mão de Obra</span>
                     <span className="text-lg font-black text-slate-800">{formatMoney(configTaxas.custoHoraMaoDeObra)} / hora</span>
                     <span className="text-[11px] text-slate-400 font-bold block">Acabamento e montagem</span>
                 </div>
+                {!sem3d && (
                 <div className="bg-white p-4 rounded-2xl border border-slate-200">
                     <span className="text-[10px] font-black uppercase text-rose-600 block">Taxa de Falha</span>
                     <span className="text-lg font-black text-slate-800">{configTaxas.taxaFalhaPadrao}% padrão</span>
                     <span className="text-[11px] text-slate-400 font-bold block">Segurança contra perdas</span>
                 </div>
+                )}
                 <div className="bg-white p-4 rounded-2xl border border-indigo-200 bg-indigo-50/30">
                     <span className="text-[10px] font-black uppercase text-indigo-700 block">Taxas Marketplace Padrão</span>
                     <span className="text-lg font-black text-indigo-900">{configTaxas.taxaMarketplacePerc}%</span>
@@ -482,7 +496,7 @@ export default function CustosProdutos({ user, permissoes, donoUid: propDonoUid 
                         <thead>
                             <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase tracking-wider text-slate-400">
                                 <th className="p-4">Produto / Categoria</th>
-                                <th className="p-4 text-center">Tempo Máq.</th>
+                                {!sem3d && <th className="p-4 text-center">Tempo Máq.</th>}
                                 <th className="p-4 text-right">Materiais</th>
                                 <th className="p-4 text-right">Custo Produção</th>
                                 <th className="p-4 text-right text-indigo-600">Preço Sugerido</th>
@@ -493,15 +507,15 @@ export default function CustosProdutos({ user, permissoes, donoUid: propDonoUid 
                         </thead>
                         <tbody>
                             {loading ? (
-                                <tr><td colSpan="8" className="p-10 text-center text-xs font-bold text-slate-400">Carregando...</td></tr>
+                                <tr><td colSpan={sem3d ? 7 : 8} className="p-10 text-center text-xs font-bold text-slate-400">Carregando...</td></tr>
                             ) : fichasAgrupadas.length === 0 ? (
-                                <tr><td colSpan="8" className="p-12 text-center text-xs font-black uppercase text-slate-400">Nenhuma ficha encontrada.</td></tr>
+                                <tr><td colSpan={sem3d ? 7 : 8} className="p-12 text-center text-xs font-black uppercase text-slate-400">Nenhuma ficha encontrada.</td></tr>
                             ) : (
                                 fichasAgrupadas.map(grupo => (
                                     <React.Fragment key={grupo.categoria}>
                                         {/* CABEÇALHO DIVISÓRIO DA CATEGORIA */}
                                         <tr className="bg-indigo-50/70 border-y border-indigo-100">
-                                            <td colSpan="8" className="px-4 py-2.5">
+                                            <td colSpan={sem3d ? 7 : 8} className="px-4 py-2.5">
                                                 <div className="flex items-center justify-between">
                                                     <div className="flex items-center gap-2">
                                                         <span className="w-2 h-2 rounded-full bg-indigo-600 inline-block" />
@@ -526,7 +540,7 @@ export default function CustosProdutos({ user, permissoes, donoUid: propDonoUid 
                                                         <span className="font-black text-slate-800 block">{f.nome}</span>
                                                         <span className="text-[9px] font-bold uppercase text-slate-400 block mt-0.5">{obterCategoriaFicha(f)}</span>
                                                     </td>
-                                                    <td className="p-4 text-center font-bold text-slate-500">{formatarMinutosParaTexto(minSalvos)}</td>
+                                                    {!sem3d && <td className="p-4 text-center font-bold text-slate-500">{formatarMinutosParaTexto(minSalvos)}</td>}
                                                     <td className="p-4 text-right font-bold text-slate-600">{formatMoney(f.custoMateriais)}</td>
                                                     <td className="p-4 text-right font-black text-rose-600">{formatMoney(f.custoTotal)}</td>
                                                     <td className="p-4 text-right font-black text-indigo-600 bg-indigo-50/30">{formatMoney(sugerido)}</td>
@@ -633,8 +647,9 @@ export default function CustosProdutos({ user, permissoes, donoUid: propDonoUid 
                                     {/* 2. TEMPO MÁQUINA */}
                                     <div className="p-4 rounded-2xl border-2 border-indigo-100 bg-indigo-50/20 space-y-4">
                                         <div className="flex items-center justify-between border-b border-indigo-100 pb-2">
-                                            <span className="text-xs font-black uppercase text-indigo-800 tracking-wider">⚡ 2. Tempo de Máquina & Operação</span>
+                                            <span className="text-xs font-black uppercase text-indigo-800 tracking-wider">{sem3d ? '2. Mão de Obra' : '⚡ 2. Tempo de Máquina & Operação'}</span>
                                         </div>
+                                        {!sem3d && (
                                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                                             <div className="sm:col-span-6">
                                                 <div className="flex items-center justify-between mb-1">
@@ -652,11 +667,14 @@ export default function CustosProdutos({ user, permissoes, donoUid: propDonoUid 
                                                 <input type="number" step="any" value={formData.tarifaKwh} onChange={e => setFormData({ ...formData, tarifaKwh: e.target.value })} className="w-full p-2.5 bg-white border border-amber-300 rounded-xl text-xs font-bold text-center" />
                                             </div>
                                         </div>
-                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end pt-1">
+                                        )}
+                                        <div className={`grid grid-cols-2 gap-2.5 items-end pt-1 ${sem3d ? '' : 'sm:grid-cols-4'}`}>
+                                            {!sem3d && (
                                             <div>
                                                 <label className="text-[10px] font-black uppercase text-blue-700 block mb-1">Hora-Máq (R$/h)</label>
                                                 <input type="number" step="any" value={formData.custoHoraMaquina} onChange={e => setFormData({ ...formData, custoHoraMaquina: e.target.value })} className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-center" />
                                             </div>
+                                            )}
                                             <div>
                                                 <label className="text-[10px] font-black uppercase text-purple-700 block mb-1">Mão Obra (Min)</label>
                                                 <input type="number" step="any" min="0" value={formData.tempoManualMinutos} onChange={e => setFormData({ ...formData, tempoManualMinutos: e.target.value })} className="w-full p-2.5 bg-white border border-purple-300 rounded-xl text-xs font-black text-center" />
@@ -665,11 +683,19 @@ export default function CustosProdutos({ user, permissoes, donoUid: propDonoUid 
                                                 <label className="text-[10px] font-black uppercase text-purple-700 block mb-1">Valor Hora (R$/h)</label>
                                                 <input type="number" step="any" value={formData.custoHoraMaoDeObra} onChange={e => setFormData({ ...formData, custoHoraMaoDeObra: e.target.value })} className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-center" />
                                             </div>
+                                            {!sem3d && (
                                             <div>
                                                 <label className="text-[10px] font-black uppercase text-rose-600 block mb-1">Taxa Falha (%)</label>
                                                 <input type="number" step="any" value={formData.taxaFalhaPerc} onChange={e => setFormData({ ...formData, taxaFalhaPerc: e.target.value })} className="w-full p-2.5 bg-white border border-rose-300 rounded-xl text-xs font-bold text-center" />
                                             </div>
+                                            )}
                                         </div>
+                                        {sem3d && (
+                                            <p className="text-xs text-slate-600">
+                                                {custo3dSalvo > 0 && <>Máquina, energia e falhas já salvos nesta ficha: <strong>{formatMoney(custo3dSalvo)}</strong>. </>}
+                                                Para calcular tempo de impressão, energia e falhas, use o <Link to="/admin/impressao-3d/calculadora" className="font-black text-indigo-700 underline">módulo Impressão 3D</Link>.
+                                            </p>
+                                        )}
                                     </div>
 
                                     {/* 3. LOGÍSTICA */}
@@ -801,12 +827,14 @@ export default function CustosProdutos({ user, permissoes, donoUid: propDonoUid 
                             <button type="button" onClick={() => setIsConfigOpen(false)} className="text-white/70 hover:text-white text-xl cursor-pointer">✕</button>
                         </div>
                         <form onSubmit={handleSalvarConfigTaxas} className="p-6 space-y-4 text-xs">
+                            {!sem3d && (
                             <div className="grid grid-cols-2 gap-3">
                                 <div><label className="font-black uppercase text-slate-600 block mb-1">Tarifa Luz (R$/kWh)</label><input type="number" step="any" value={configTaxas.tarifaKwh} onChange={e => setConfigTaxas({ ...configTaxas, tarifaKwh: Number(e.target.value) })} className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold outline-none" /></div>
                                 <div><label className="font-black uppercase text-slate-600 block mb-1">Potência (Watts)</label><input type="number" step="any" value={configTaxas.potenciaMediaWatts} onChange={e => setConfigTaxas({ ...configTaxas, potenciaMediaWatts: Number(e.target.value) })} className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold outline-none" /></div>
                             </div>
+                            )}
                             <div className="grid grid-cols-2 gap-3">
-                                <div><label className="font-black uppercase text-slate-600 block mb-1">Hora-Máquina (R$/h)</label><input type="number" step="any" value={configTaxas.custoHoraMaquina} onChange={e => setConfigTaxas({ ...configTaxas, custoHoraMaquina: Number(e.target.value) })} className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold outline-none" /></div>
+                                {!sem3d && <div><label className="font-black uppercase text-slate-600 block mb-1">Hora-Máquina (R$/h)</label><input type="number" step="any" value={configTaxas.custoHoraMaquina} onChange={e => setConfigTaxas({ ...configTaxas, custoHoraMaquina: Number(e.target.value) })} className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold outline-none" /></div>}
                                 <div><label className="font-black uppercase text-slate-600 block mb-1">Mão de Obra (R$/h)</label><input type="number" step="any" value={configTaxas.custoHoraMaoDeObra} onChange={e => setConfigTaxas({ ...configTaxas, custoHoraMaoDeObra: Number(e.target.value) })} className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold outline-none" /></div>
                             </div>
                             <div className="grid grid-cols-2 gap-3 p-3 bg-indigo-50 border border-indigo-200 rounded-xl mt-2">
