@@ -1,0 +1,94 @@
+// Lê tempo e gramas do arquivo do fatiador, no próprio navegador (nada é enviado).
+// .gcode: Cura, PrusaSlicer, OrcaSlicer, Bambu Studio. .3mf: só quando já fatiado (.gcode.3mf).
+
+const PEDACO = 512 * 1024; // os dados ficam no começo ou no fim do arquivo
+const DENSIDADE_PLA = 1.24, RAIO_MM = 1.75 / 2;
+
+const somar = (lista) => lista.split(/[,;]/).reduce((s, v) => s + (parseFloat(v) || 0), 0);
+
+const duracaoEmSegundos = (t) => {
+    const p = (u) => Number(t.match(new RegExp(`(\\d+)\\s*${u}(?![a-z])`, 'i'))?.[1] || 0);
+    return p('d') * 86400 + p('h') * 3600 + p('m') * 60 + p('s');
+};
+
+export function interpretarGcode(texto) {
+    const tempo = texto.match(/total estimated time\s*[:=]\s*([^;\r\n]+)/i)
+        || texto.match(/estimated printing time \(normal mode\)\s*=\s*([^;\r\n]+)/i);
+    const tempoCura = texto.match(/^;TIME:(\d+)/m);
+    const segundos = tempo ? duracaoEmSegundos(tempo[1]) : Number(tempoCura?.[1] || 0);
+
+    let filamentos = [], estimado = false;
+    const peso = texto.match(/total filament weight \[g\]\s*[:=]\s*([\d., ]+)/i)
+        || texto.match(/^;\s*filament used \[g\]\s*=\s*([\d.,; ]+)/im);
+    const metros = texto.match(/^;Filament used:\s*([^\r\n]+)/im);
+    if (peso && somar(peso[1]) > 0) {
+        filamentos = peso[1].split(/[,;]/).map(v => parseFloat(v) || 0).filter(v => v > 0);
+    } else if (metros) {
+        // O Cura só informa metros: converte assumindo PLA 1,75 mm
+        estimado = true;
+        filamentos = metros[1].split(',').map(v => parseFloat(v) || 0).filter(v => v > 0)
+            .map(m => (m * 1000 * Math.PI * RAIO_MM ** 2 / 1000) * DENSIDADE_PLA);
+    }
+    return { segundos, filamentos, estimado };
+}
+
+// Metadata/slice_info.config do .gcode.3mf: uma entrada <plate> por mesa
+export function interpretarSliceInfo(xml) {
+    let segundos = 0;
+    const porFilamento = {};
+    const mesas = xml.match(/<plate>[\s\S]*?<\/plate>/g) || [];
+    for (const mesa of mesas) {
+        segundos += Number(mesa.match(/key="prediction"\s+value="([\d.]+)"/)?.[1] || 0);
+        const fil = mesa.match(/<filament\b[^>]*>/g) || [];
+        for (const f of fil) {
+            const id = f.match(/\bid="([^"]+)"/)?.[1] || '1';
+            porFilamento[id] = (porFilamento[id] || 0) + Number(f.match(/used_g="([\d.]+)"/)?.[1] || 0);
+        }
+        if (!fil.length) porFilamento['1'] = (porFilamento['1'] || 0) + Number(mesa.match(/key="weight"\s+value="([\d.]+)"/)?.[1] || 0);
+    }
+    return { segundos, filamentos: Object.values(porFilamento).filter(v => v > 0), estimado: false, mesas: mesas.length };
+}
+
+// Extrai um único arquivo de um zip sem carregar o resto na memória
+async function extrairDoZip(file, nome) {
+    const base = Math.max(0, file.size - 66000);
+    const fim = new DataView(await file.slice(base).arrayBuffer());
+    let e = fim.byteLength - 22;
+    while (e >= 0 && fim.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) return null;
+    const tam = fim.getUint32(e + 12, true), ini = fim.getUint32(e + 16, true);
+    const dir = new DataView(await file.slice(ini, ini + tam).arrayBuffer());
+    for (let p = 0; p + 46 <= dir.byteLength && dir.getUint32(p, true) === 0x02014b50;) {
+        const nLen = dir.getUint16(p + 28, true);
+        const atual = new TextDecoder().decode(new Uint8Array(dir.buffer, p + 46, nLen));
+        if (atual === nome) {
+            const metodo = dir.getUint16(p + 10, true), comp = dir.getUint32(p + 20, true), local = dir.getUint32(p + 42, true);
+            const cab = new DataView(await file.slice(local, local + 30).arrayBuffer());
+            const dados = local + 30 + cab.getUint16(26, true) + cab.getUint16(28, true);
+            const blob = file.slice(dados, dados + comp);
+            return metodo === 0 ? blob.text() : new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+        }
+        p += 46 + nLen + dir.getUint16(p + 30, true) + dir.getUint16(p + 32, true);
+    }
+    return null;
+}
+
+export async function lerArquivoFatiador(file) {
+    const nome = file.name.toLowerCase();
+    let r;
+    if (nome.endsWith('.3mf')) {
+        const xml = await extrairDoZip(file, 'Metadata/slice_info.config');
+        r = xml && interpretarSliceInfo(xml);
+        if (!r || (!r.segundos && !r.filamentos.length)) throw new Error('Este .3mf é só o projeto, sem o fatiamento. Fatie a peça e exporte o arquivo fatiado (.gcode ou .gcode.3mf).');
+    } else if (nome.endsWith('.gcode') || nome.endsWith('.gco') || nome.endsWith('.g')) {
+        const texto = file.size <= PEDACO * 2
+            ? await file.text()
+            : `${await file.slice(0, PEDACO).text()}\n${await file.slice(-PEDACO).text()}`;
+        r = interpretarGcode(texto);
+        if (!r.segundos && !r.filamentos.length) throw new Error('Não achei tempo nem peso neste arquivo. Preencha os campos manualmente.');
+    } else {
+        throw new Error('Formato não suportado. Use .gcode ou .gcode.3mf; para resina, preencha manualmente.');
+    }
+    const min = Math.round(r.segundos / 60);
+    return { ...r, horas: Math.floor(min / 60), minutos: min % 60, nome: file.name.replace(/(\.gcode)?\.(3mf|gcode|gco|g)$/i, '').replace(/[_]+/g, ' ') };
+}

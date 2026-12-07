@@ -1,0 +1,77 @@
+import { Buffer } from 'node:buffer';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { deflateRawSync } from 'node:zlib';
+import { num, calcularPeca, precoParaMargem, resultadoVenda, gerarFicha, custoPorUnidade, PECA_VAZIA } from './custos3d.js';
+import { interpretarGcode, lerArquivoFatiador } from './lerFatiador.js';
+
+const perto = (a, b, t = 0.001) => assert.ok(Math.abs(a - b) < t, `${a} != ${b}`);
+const impressora = { precoCompra: 4000, vidaUtilHoras: 5000, manutencaoHora: 0.2, potenciaWatts: 200 }; // R$ 1,00/h
+const insumos = [{ id: 'pla', nome: 'PLA', unidade: 'g', custoUnitario: 100 }, { id: 'cx', nome: 'Caixa', unidade: 'un', custoUnitario: 1.5 }];
+const config = { tarifaKwh: 1, custoHoraMaoDeObra: 30, taxaFalhaPerc: 10, impostoPerc: 6, margemPerc: 40 };
+const canal = { taxaPerc: 14, taxaFixa: 4 };
+const peca = { ...PECA_VAZIA, nome: 'Vaso', horas: 10, pecasPorMesa: 2, materiais: [{ insumoId: 'pla', gramas: 200 }], extras: [{ insumoId: 'cx', qtd: 1 }], preparoMin: 10, acabamentoMin: 5 };
+
+test('números em formato brasileiro', () => {
+    assert.deepEqual(['12,5', '12.5', '1.234,56', '', 'x', null].map(num), [12.5, 12.5, 1234.56, 0, 0, 0]);
+});
+
+test('custo por peça divide a mesa', () => {
+    const c = calcularPeca(peca, { impressora, insumos, config });
+    perto(c.material, 10); perto(c.energia, 1); perto(c.maquina, 5); perto(c.falhas, 1.6);
+    perto(c.maoDeObra, 5); perto(c.extras, 1.5); perto(c.total, 24.1);
+    assert.deepEqual(c.pendencias, []);
+});
+
+test('dados faltando viram pendência, não custo zero silencioso', () => {
+    assert.ok(calcularPeca(PECA_VAZIA, { insumos, config }).pendencias.length >= 3);
+    const removido = { ...peca, materiais: [{ insumoId: 'apagado', gramas: 50 }] };
+    assert.ok(calcularPeca(removido, { impressora, insumos, config }).pendencias.includes('Escolha o material no estoque'));
+});
+
+test('preço sugerido entrega a margem pedida', () => {
+    const preco = precoParaMargem(24.1, canal, config);
+    perto(preco, 70.25); perto(resultadoVenda(preco, 24.1, canal, config).margem, 40);
+    assert.equal(precoParaMargem(24.1, canal, config, 80), null);
+});
+
+test('ficha bate com a conta da tela Custos de Produtos', () => {
+    const calc = calcularPeca(peca, { impressora, insumos, config });
+    const f = gerarFicha('x', peca, calc, { impressora, insumos, config, canal, preco: 70.25 });
+    const mat = f.ingredientes.reduce((s, i) => s + i.custoTotal, 0);
+    const h = f.tempoTotalMaquinaMinutos / 60, en = f.potenciaWatts / 1000 * h * f.tarifaKwh, mq = h * f.custoHoraMaquina;
+    const total = mat + en + mq + f.tempoManualMinutos / 60 * f.custoHoraMaoDeObra + f.embalagemCusto + (mat + en + mq) * f.taxaFalhaPerc / 100;
+    perto(total, calc.total);
+    perto((total * f.markupEscolhido + f.taxaMarketplaceFixa) / (1 - f.taxaMarketplacePerc / 100), 70.25);
+    perto(custoPorUnidade({ unidade: 'g', custoUnitario: 0.12 }), 0.12);
+});
+
+test('gcode de cada fatiador', () => {
+    const prusa = interpretarGcode('G1 X1\n; filament used [mm] = 5000\n; filament used [g] = 12.50, 3.50\n; total filament used [g] = 16.00\n; estimated printing time (normal mode) = 1d 2h 3m 4s\n; estimated printing time (silent mode) = 2d 1h\n');
+    assert.equal(prusa.segundos, 93784); assert.deepEqual(prusa.filamentos, [12.5, 3.5]);
+    const bambu = interpretarGcode('; HEADER_BLOCK_START\n; model printing time: 1h 0m 0s; total estimated time: 1h 7m 30s\n; total filament weight [g] : 20.5,4.5\n');
+    assert.equal(bambu.segundos, 4050); assert.deepEqual(bambu.filamentos, [20.5, 4.5]);
+    const cura = interpretarGcode(';FLAVOR:Marlin\n;TIME:6666\n;Filament used: 10m\n');
+    assert.equal(cura.segundos, 6666); assert.equal(cura.estimado, true); perto(cura.filamentos[0], 29.83, 0.01);
+});
+
+// Zip mínimo com um arquivo comprimido, como o .gcode.3mf
+function zip(nome, conteudo) {
+    const n = Buffer.from(nome), d = deflateRawSync(Buffer.from(conteudo));
+    const l = Buffer.alloc(30); l.writeUInt32LE(0x04034b50, 0); l.writeUInt16LE(8, 8); l.writeUInt16LE(n.length, 26);
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(8, 10); c.writeUInt32LE(d.length, 20); c.writeUInt16LE(n.length, 28);
+    const e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt32LE(46 + n.length, 12); e.writeUInt32LE(30 + n.length + d.length, 16);
+    return Buffer.concat([l, n, d, c, n, e]);
+}
+
+test('.gcode.3mf soma as mesas; projeto sem fatiar é recusado', async () => {
+    const mesa = (s, g) => `<plate><metadata key="prediction" value="${s}"/><metadata key="weight" value="${g}"/><filament id="1" type="PLA" used_m="1" used_g="${g}"/></plate>`;
+    const r = await lerArquivoFatiador(new File([zip('Metadata/slice_info.config', `<config>${mesa(3600, 30)}${mesa(1800, 12.5)}</config>`)], 'Vaso_Grande.gcode.3mf'));
+    assert.deepEqual([r.horas, r.minutos, r.filamentos, r.mesas, r.nome], [1, 30, [42.5], 2, 'Vaso Grande']);
+    await assert.rejects(lerArquivoFatiador(new File([zip('3D/3dmodel.model', '<x/>')], 'a.3mf')), /sem o fatiamento/);
+    await assert.rejects(lerArquivoFatiador(new File(['x'], 'a.ctb')), /não suportado/);
+});
+
+test('num entende milhar e decimal brasileiros', () => {
+    assert.deepEqual(['4.000', '1.234,56', '12.5', '0.950', '0,30', ''].map(num), [4000, 1234.56, 12.5, 0.95, 0.3, 0]);
+});

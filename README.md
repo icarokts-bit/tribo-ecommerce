@@ -32,9 +32,9 @@ npm run build
 
 ## Deploy — ordem importa
 
-1. `npx firebase-tools deploy --only functions:default`
+1. `npx firebase-tools deploy --only functions:default --project tribo-ecommerce`
 2. Push na `main` (Vercel publica o front)
-3. `npx firebase-tools deploy --only firestore:rules`
+3. `npx firebase-tools deploy --only firestore:rules --project tribo-ecommerce`
 
 Se o front for publicado antes das functions, a vitrine para de funcionar.
 

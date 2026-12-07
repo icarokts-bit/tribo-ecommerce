@@ -3,7 +3,8 @@ import { db } from '../firebase';
 // Contas master podem entrar sem confirmar o e-mail.
 const EMAILS_MASTER = ['burger.tribo@gmail.com', 'icaro.kts@gmail.com'];
 
-export const podeEntrarSemVerificar = (user) => EMAILS_MASTER.includes(user?.email);
+export const ehMaster = (user) => EMAILS_MASTER.includes(user?.email);
+export const podeEntrarSemVerificar = ehMaster;
 
 /**
  * Lê o crachá do usuário em acessos_funcionarios.

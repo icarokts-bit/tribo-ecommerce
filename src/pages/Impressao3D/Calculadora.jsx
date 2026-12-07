@@ -1,0 +1,239 @@
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import Icon from '../../components/Icon';
+import { formatMoney } from '../../utils/finance';
+import { num, calcularPeca, precoParaMargem, resultadoVenda, PECA_VAZIA } from '../../utils/custos3d';
+import { lerArquivoFatiador } from '../../utils/lerFatiador';
+import { Campo, Numero, Bloco, inputCls, btnPrimario, btnSecundario } from './ui';
+
+const PARTES = [
+    ['material', 'Material', '#0f766e'],
+    ['maquina', 'Desgaste da máquina', '#2563eb'],
+    ['energia', 'Energia', '#d97706'],
+    ['maoDeObra', 'Mão de obra', '#7c3aed'],
+    ['extras', 'Embalagem e componentes', '#64748b'],
+    ['falhas', 'Perdas com falhas', '#dc2626'],
+];
+
+const gramasTexto = (g) => String(Number(g.toFixed(2))).replace('.', ',');
+
+export default function Calculadora({ peca, impressoras, insumos, config, categorias = [], onSalvar }) {
+    const [form, setForm] = useState(() => ({
+        ...PECA_VAZIA,
+        impressoraId: impressoras.length === 1 ? impressoras[0].id : '',
+        canalId: config.canais[0]?.id || '',
+        ...peca,
+    }));
+    const [aviso, setAviso] = useState(null);
+    const [salvando, setSalvando] = useState(false);
+
+    const set = (campo) => (valor) => setForm(f => ({ ...f, [campo]: valor }));
+    const setLinha = (lista, i, dados) => setForm(f => ({ ...f, [lista]: f[lista].map((x, n) => (n === i ? { ...x, ...dados } : x)) }));
+    const addLinha = (lista, nova) => setForm(f => ({ ...f, [lista]: [...f[lista], nova] }));
+    const delLinha = (lista, i) => setForm(f => ({ ...f, [lista]: f[lista].filter((_, n) => n !== i) }));
+
+    const impressora = impressoras.find(i => i.id === form.impressoraId);
+    const materiaisEstoque = insumos.filter(i => i.unidade === 'g' || i.unidade === 'ml');
+    const outrosEstoque = insumos.filter(i => i.unidade !== 'g' && i.unidade !== 'ml');
+
+    const calc = calcularPeca(form, { impressora, insumos, config });
+    const pronto = calc.pendencias.length === 0;
+    const canal = config.canais.find(c => c.id === form.canalId) || config.canais[0];
+    const sugerido = precoParaMargem(calc.total, canal, config);
+    const preco = num(form.precoVenda) || (sugerido ? Number(sugerido.toFixed(2)) : 0);
+    const venda = resultadoVenda(preco, calc.total, canal, config);
+
+    const lerArquivo = async (e) => {
+        const file = e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        try {
+            const r = await lerArquivoFatiador(file);
+            setForm(f => ({
+                ...f,
+                nome: f.nome || r.nome,
+                // Só troca o que o arquivo trouxe
+                ...(r.segundos ? { horas: r.horas, minutos: r.minutos } : {}),
+                ...(r.filamentos.length ? { materiais: r.filamentos.map((g, i) => ({ insumoId: f.materiais[i]?.insumoId || '', gramas: gramasTexto(g) })) } : {}),
+            }));
+            const partes = [`${file.name} lido.`];
+            if (r.mesas > 1) partes.push(`Soma de ${r.mesas} mesas.`);
+            if (r.estimado) partes.push('O Cura só informa metros: o peso foi estimado para PLA de 1,75 mm. Ajuste se usar outro material.');
+            if (!r.segundos) partes.push('O arquivo não traz o tempo: preencha abaixo.');
+            if (!r.filamentos.length) partes.push('O arquivo não traz o peso: preencha abaixo.');
+            partes.push('Confira quantas peças saem nessa impressão.');
+            setAviso({ texto: partes.join(' ') });
+        } catch (err) {
+            setAviso({ erro: true, texto: err.message });
+        }
+    };
+
+    const salvar = async (e) => {
+        e.preventDefault();
+        setSalvando(true);
+        setAviso(null);
+        try {
+            await onSalvar(form, { calc, canal, preco, impressora });
+        } catch (err) {
+            setAviso({ erro: true, texto: err.message });
+            setSalvando(false);
+        }
+    };
+
+    if (!impressoras.length || !materiaisEstoque.length) {
+        return (
+            <Bloco titulo="Faltam dados para calcular">
+                <p className="text-sm text-slate-600">A calculadora usa a sua impressora e o preço dos seus filamentos.</p>
+                <div className="flex flex-wrap gap-3">
+                    {!impressoras.length && <Link to="/admin/impressao-3d/impressoras" className={btnPrimario}>Cadastrar impressora</Link>}
+                    {!materiaisEstoque.length && <Link to="/admin/estoque" className={btnPrimario}>Cadastrar filamento no Estoque</Link>}
+                </div>
+            </Bloco>
+        );
+    }
+
+    const linkAdicionar = 'text-xs font-black text-teal-700 cursor-pointer shrink-0';
+    const avisoEl = aviso && (
+        <p role="status" className={`text-xs font-bold p-3 rounded-xl ${aviso.erro ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-700'}`}>{aviso.texto}</p>
+    );
+
+    return (
+        <form onSubmit={salvar} className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+            <div className="xl:col-span-7 space-y-5 min-w-0">
+                <Bloco titulo="Impressão">
+                    <label className="flex items-center gap-3 p-4 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50 hover:border-teal-600 focus-within:border-teal-700 cursor-pointer">
+                        <Icon name="file-plus" size={22} className="text-teal-700 shrink-0" />
+                        <span>
+                            <span className="block text-sm font-black text-teal-900">Preencher com o arquivo do fatiador</span>
+                            <span className="block text-xs text-teal-800">.gcode ou .gcode.3mf do Bambu Studio, OrcaSlicer, PrusaSlicer ou Cura</span>
+                        </span>
+                        <input type="file" accept=".gcode,.gco,.g,.3mf" onChange={lerArquivo} className="sr-only" />
+                    </label>
+                    {avisoEl}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <Campo label="Nome da peça"><input required value={form.nome} onChange={e => set('nome')(e.target.value)} className={inputCls} /></Campo>
+                        <Campo label="Categoria do site">
+                            <select value={form.categoria} onChange={e => set('categoria')(e.target.value)} className={inputCls}>
+                                <option value="">Sem categoria</option>
+                                {categorias.map(c => <option key={c.id || c.name} value={c.name}>{c.name}</option>)}
+                            </select>
+                        </Campo>
+                    </div>
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-3">
+                        <Campo label="Impressora" className="col-span-3 sm:col-span-2">
+                            <select value={form.impressoraId} onChange={e => set('impressoraId')(e.target.value)} className={inputCls}>
+                                <option value="">Escolha...</option>
+                                {impressoras.map(i => <option key={i.id} value={i.id}>{i.nome}</option>)}
+                            </select>
+                        </Campo>
+                        <Campo label="Horas"><Numero value={form.horas} onChange={set('horas')} /></Campo>
+                        <Campo label="Minutos"><Numero value={form.minutos} onChange={set('minutos')} /></Campo>
+                        <Campo label="Peças na mesa"><Numero value={form.pecasPorMesa} onChange={set('pecasPorMesa')} /></Campo>
+                    </div>
+                    <p className="text-xs text-slate-500">Informe tempo e material da impressão inteira. O custo é dividido pelas peças na mesa.</p>
+                </Bloco>
+
+                <Bloco titulo="Material da impressão inteira" acao={<button type="button" onClick={() => addLinha('materiais', { insumoId: '', gramas: '' })} className={linkAdicionar}>+ Outra cor ou material</button>}>
+                    {form.materiais.map((m, i) => (
+                        <div key={i} className="flex items-center gap-2">
+                            <select aria-label="Material" value={m.insumoId} onChange={e => setLinha('materiais', i, { insumoId: e.target.value })} className={`${inputCls} min-w-0`}>
+                                <option value="">Escolha o material...</option>
+                                {materiaisEstoque.map(x => <option key={x.id} value={x.id}>{x.nome}</option>)}
+                            </select>
+                            <div className="w-24 shrink-0"><Numero aria-label="Quantidade usada" placeholder="0" value={m.gramas} onChange={v => setLinha('materiais', i, { gramas: v })} /></div>
+                            <span className="text-xs font-bold text-slate-500 w-5">{insumos.find(x => x.id === m.insumoId)?.unidade || 'g'}</span>
+                            {form.materiais.length > 1 && <button type="button" aria-label="Remover material" onClick={() => delLinha('materiais', i)} className="p-2 text-slate-400 hover:text-red-600 cursor-pointer"><Icon name="trash" size={16} /></button>}
+                        </div>
+                    ))}
+                </Bloco>
+
+                <Bloco titulo="Trabalho manual">
+                    <div className="grid grid-cols-2 gap-3">
+                        <Campo label="Preparo da mesa (min)" dica="Fatiar, trocar filamento, limpar. Dividido pelas peças."><Numero value={form.preparoMin} onChange={set('preparoMin')} /></Campo>
+                        <Campo label="Acabamento por peça (min)" dica="Tirar suporte, lixar, pintar, montar."><Numero value={form.acabamentoMin} onChange={set('acabamentoMin')} /></Campo>
+                    </div>
+                </Bloco>
+
+                <Bloco titulo="Embalagem e componentes por peça" acao={outrosEstoque.length > 0 && <button type="button" onClick={() => addLinha('extras', { insumoId: '', qtd: '1' })} className={linkAdicionar}>+ Adicionar</button>}>
+                    {!form.extras.length && <p className="text-xs text-slate-500">{outrosEstoque.length ? 'Caixa, ímã, argola, tag NFC, parafuso.' : 'Para incluir caixas, ímãs ou argolas, cadastre-os no Estoque por unidade.'}</p>}
+                    {form.extras.map((x, i) => (
+                        <div key={i} className="flex items-center gap-2">
+                            <select aria-label="Componente" value={x.insumoId} onChange={e => setLinha('extras', i, { insumoId: e.target.value })} className={`${inputCls} min-w-0`}>
+                                <option value="">Escolha o item...</option>
+                                {outrosEstoque.map(o => <option key={o.id} value={o.id}>{o.nome}</option>)}
+                            </select>
+                            <div className="w-20 shrink-0"><Numero aria-label="Quantidade por peça" value={x.qtd} onChange={v => setLinha('extras', i, { qtd: v })} /></div>
+                            <button type="button" aria-label="Remover componente" onClick={() => delLinha('extras', i)} className="p-2 text-slate-400 hover:text-red-600 cursor-pointer"><Icon name="trash" size={16} /></button>
+                        </div>
+                    ))}
+                </Bloco>
+            </div>
+
+            <div className="xl:col-span-5 space-y-5 min-w-0">
+                <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                    <div>
+                        <span className="text-xs font-bold text-slate-600">Custo por peça</span>
+                        <strong className="block text-3xl font-black text-slate-900 tabular-nums">{pronto ? formatMoney(calc.total) : 'R$ --'}</strong>
+                    </div>
+                    {!pronto ? (
+                        <ul className="text-xs font-bold text-amber-800 bg-amber-50 rounded-xl p-3 space-y-1">{calc.pendencias.map(x => <li key={x}>{x}</li>)}</ul>
+                    ) : (
+                        <>
+                            <div className="flex h-3 rounded-full overflow-hidden gap-0.5" aria-hidden="true">
+                                {PARTES.map(([k, , cor]) => calc[k] > 0 && <div key={k} style={{ flexGrow: calc[k], flexBasis: 0, backgroundColor: cor }} />)}
+                            </div>
+                            <dl className="space-y-1.5 text-sm">
+                                {PARTES.map(([k, rotulo, cor]) => (
+                                    <div key={k} className="flex items-center gap-2">
+                                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: cor }} />
+                                        <dt className="flex-1 text-slate-600">{rotulo}</dt>
+                                        <dd className="font-bold text-slate-900 tabular-nums">{formatMoney(calc[k])}</dd>
+                                    </div>
+                                ))}
+                            </dl>
+                        </>
+                    )}
+                </section>
+
+                {pronto && (
+                    <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                        <h2 className="text-sm font-black text-slate-900">Preço para {String(num(config.margemPerc)).replace('.', ',')}% de lucro</h2>
+                        <div className="space-y-2">
+                            {config.canais.map(c => {
+                                const sug = precoParaMargem(calc.total, c, config);
+                                const ativo = c.id === canal?.id;
+                                return (
+                                    <button key={c.id} type="button" aria-pressed={ativo} onClick={() => setForm(f => ({ ...f, canalId: c.id, precoVenda: '' }))}
+                                        className={`w-full flex items-center justify-between gap-3 p-3 rounded-xl border text-left cursor-pointer ${ativo ? 'border-teal-700 bg-teal-50' : 'border-slate-200 hover:border-slate-400'}`}>
+                                        <span>
+                                            <span className="block text-sm font-bold text-slate-900">{c.nome}</span>
+                                            <span className="block text-xs text-slate-500">Taxa de {String(num(c.taxaPerc)).replace('.', ',')}%{num(c.taxaFixa) > 0 && ` + ${formatMoney(num(c.taxaFixa))}`}</span>
+                                        </span>
+                                        <strong className="text-lg font-black text-slate-900 tabular-nums">{sug ? formatMoney(sug) : 'Impossível'}</strong>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        {!sugerido && <p className="text-xs font-bold text-amber-800">Lucro, taxa e imposto somam 100% ou mais do preço. Reduza o lucro desejado em Impressoras e custos.</p>}
+                        <Campo label={`Preço que vou cobrar (${canal?.nome})`} dica="Deixe vazio para usar o preço sugerido.">
+                            <Numero value={form.precoVenda} onChange={set('precoVenda')} placeholder={preco ? preco.toFixed(2).replace('.', ',') : ''} />
+                        </Campo>
+                        {preco > 0 && (
+                            <div className={`flex items-baseline justify-between rounded-xl p-3 ${venda.lucro > 0 ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-red-800'}`}>
+                                <span className="text-sm font-bold">{venda.lucro > 0 ? 'Lucro por peça' : 'Prejuízo por peça'}</span>
+                                <span className="font-black tabular-nums">{formatMoney(Math.abs(venda.lucro))} ({venda.margem.toFixed(1).replace('.', ',')}%)</span>
+                            </div>
+                        )}
+                    </section>
+                )}
+
+                {aviso?.erro && avisoEl}
+                <div className="flex gap-3">
+                    <button type="submit" disabled={!pronto || !preco || salvando} className={`${btnPrimario} flex-1`}>{salvando ? 'Salvando...' : 'Salvar peça'}</button>
+                    <Link to="/admin/impressao-3d/pecas" className={btnSecundario}>Ver peças</Link>
+                </div>
+            </div>
+        </form>
+    );
+}

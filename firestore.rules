@@ -14,10 +14,35 @@ service cloud.firestore {
       );
     }
 
+    // Módulo vendido à parte, liberado em modulos_loja/{lojaUid} pela function definirModulo.
+    // expiraEm em milissegundos; null = sem vencimento.
+    function moduloAtivo(lojaUid, modulo) {
+      let m = get(/databases/$(database)/documents/modulos_loja/$(lojaUid)).data[modulo];
+      return m.ativo == true && (m.expiraEm == null || m.expiraEm > request.time.toMillis());
+    }
+
+    function isMaster() {
+      return request.auth.token.email_verified == true
+        && request.auth.token.email in ['burger.tribo@gmail.com', 'icaro.kts@gmail.com'];
+    }
+
     // Todos os dados da loja: somente dono e equipe.
     // Clientes, pedidos, sessões e tentativas de login da vitrine passam pelas Cloud Functions.
-    match /artifacts/tribo-burger-financeiro/users/{lojaUid}/{document=**} {
+    match /artifacts/tribo-burger-financeiro/users/{lojaUid} {
       allow read, write: if isDonoOuEquipe(lojaUid);
+    }
+    match /artifacts/tribo-burger-financeiro/users/{lojaUid}/{colecao}/{document=**} {
+      allow read, write: if isDonoOuEquipe(lojaUid) && colecao != 'modulo_custos3d';
+    }
+
+    // Módulo Impressão 3D: sem o módulo ativo, os dados ficam guardados mas não podem ser alterados.
+    match /artifacts/tribo-burger-financeiro/users/{lojaUid}/modulo_custos3d/{docId} {
+      allow read: if isDonoOuEquipe(lojaUid);
+      allow write: if isDonoOuEquipe(lojaUid) && (isMaster() || moduloAtivo(lojaUid, 'custos3d'));
+    }
+    match /modulos_loja/{lojaUid} {
+      allow get: if isDonoOuEquipe(lojaUid);
+      allow list, write: if false;
     }
 
     // Vitrine pública: catálogo de produtos.

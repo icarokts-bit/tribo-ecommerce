@@ -434,6 +434,47 @@ exports.desativarFuncionario = onCall(async (req) => {
 });
 
 // ==========================================
+// MÓDULOS VENDIDOS À PARTE (modulos_loja/{donoUid})
+// ==========================================
+const EMAILS_MASTER = ["burger.tribo@gmail.com", "icaro.kts@gmail.com"]; // manter igual a src/utils/acesso.js e firestore.rules
+const MODULOS = ["custos3d"];
+
+// Exige e-mail verificado: sem isso, bastaria criar uma conta com o e-mail de um master.
+function exigirMaster(req) {
+    if (!req.auth || !EMAILS_MASTER.includes(req.auth.token.email)) throw new HttpsError("permission-denied", "Acesso restrito.");
+    if (!req.auth.token.email_verified) throw new HttpsError("permission-denied", "Confirme o e-mail desta conta master para liberar módulos.");
+}
+
+exports.definirModulo = onCall(async (req) => {
+    exigirMaster(req);
+    const d = req.data || {};
+    const email = txt(d.email, 200).toLowerCase();
+    if (!MODULOS.includes(d.modulo)) throw new HttpsError("invalid-argument", "Módulo desconhecido.");
+    if (d.expiraEm !== null && !(Number.isFinite(d.expiraEm) && d.expiraEm > 0)) throw new HttpsError("invalid-argument", "Validade inválida.");
+
+    let usuario;
+    try {
+        usuario = await admin.auth().getUserByEmail(email);
+    } catch (err) {
+        if (err.code === "auth/user-not-found" || err.code === "auth/invalid-email") throw new HttpsError("not-found", "Não existe conta com este e-mail.");
+        throw err;
+    }
+    if ((await db.doc(`acessos_funcionarios/${usuario.uid}`).get()).exists) {
+        throw new HttpsError("failed-precondition", "Este e-mail é de um funcionário. Use o e-mail do dono da loja.");
+    }
+    await db.doc(`modulos_loja/${usuario.uid}`).set({
+        email, [d.modulo]: { ativo: d.ativo === true, expiraEm: d.expiraEm, atualizadoEm: agoraIso() },
+    }, { merge: true });
+    return { ok: true };
+});
+
+exports.listarModulos = onCall(async (req) => {
+    exigirMaster(req);
+    const snap = await db.collection("modulos_loja").get();
+    return { lojas: snap.docs.map((x) => ({ ...x.data(), id: x.id })) };
+});
+
+// ==========================================
 // DOMÍNIO PRÓPRIO (Vercel)
 // ==========================================
 exports.vincularDominio = onCall(async (req) => {

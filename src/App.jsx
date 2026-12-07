@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import { auth, db } from './firebase';
 import Icon from './components/Icon';
-import { carregarPermissoes, podeEntrarSemVerificar } from './utils/acesso';
+import { carregarPermissoes, podeEntrarSemVerificar, ehMaster } from './utils/acesso';
 import { p, getLocalDateStr, getLocalMonthStr } from './utils/finance';
 import useFinanceiro from './hooks/useFinanceiro';
 import { LancarCaixaModal, LiquidacaoModal, reabrirCaixa } from './components/ModaisFinanceiros';
@@ -47,6 +47,10 @@ import GestaoDelivery from './pages/GestaoDelivery';
 import GestaoFreelancer from './pages/GestaoFreelancer';
 import RelatorioRH from './pages/RelatorioRH';
 
+// Módulos vendidos à parte
+import Impressao3D from './pages/Impressao3D';
+import ModulosVendidos from './pages/ModulosVendidos';
+
 // ==========================================
 // CONFIGURAÇÃO DOS MÓDULOS (MENU)
 // ==========================================
@@ -89,7 +93,13 @@ export const modulosSaaS = [
     { id: 'areas_entrega', label: 'Áreas de Entrega', icon: 'map-pin', group: 'E-commerce Online', path: '/admin/areas-entrega', planos: ['completo', 'trial', 'master'] },
     { id: 'fidelidade', label: 'Fidelidade', icon: 'award', group: 'E-commerce Online', path: '/admin/fidelidade', planos: ['completo', 'trial', 'master'] },
 
+    // Impressão 3D (módulo vendido à parte: liberação em modulos_loja, ver hooks/useModulo)
+    { id: '3d_calculadora', label: 'Calculadora de Custo', icon: 'calculator', group: 'Impressão 3D', path: '/admin/impressao-3d/calculadora', planos: ['completo', 'trial', 'master'] },
+    { id: '3d_pecas', label: 'Peças e Margens', icon: 'box', group: 'Impressão 3D', path: '/admin/impressao-3d/pecas', planos: ['completo', 'trial', 'master'] },
+    { id: '3d_impressoras', label: 'Impressoras e Custos', icon: 'printer', group: 'Impressão 3D', path: '/admin/impressao-3d/impressoras', planos: ['completo', 'trial', 'master'] },
+
     // Configurações
+    { id: 'modulos_vendidos', label: 'Módulos Vendidos', icon: 'shield', group: 'Configurações', path: '/admin/modulos', planos: ['master'], soMaster: true },
     { id: 'ajustes', label: 'Ajustes', icon: 'settings', group: 'Configurações', path: '/admin/ajustes', planos: ['completo', 'trial', 'master'] },
 ];
 
@@ -106,7 +116,7 @@ function AdminLayout({ children, user, filterMonth, setFilterMonth, modais, liqT
       if (liqTx?.isInvoice) { setLiqTx(null); navigate('/admin/cartoes'); }
   }, [liqTx, setLiqTx, navigate]);
 
-  const groupedModules = modulosSaaS.reduce((acc, modulo) => {
+  const groupedModules = modulosSaaS.filter(m => !m.soMaster || ehMaster(user)).reduce((acc, modulo) => {
       if (!acc[modulo.group]) acc[modulo.group] = [];
       acc[modulo.group].push(modulo);
       return acc;
@@ -417,6 +427,10 @@ function App() {
                 <Route path="fidelidade" element={<Fidelidade {...erpProps} />} />
                 <Route path="ajustes" element={<AjustesImpressao {...erpProps} />} />
                 
+                {/* Módulos vendidos à parte */}
+                <Route path="impressao-3d/*" element={<Impressao3D {...erpProps} />} />
+                {ehMaster(user) && <Route path="modulos" element={<ModulosVendidos />} />}
+
                 {/* Rota de Fallback para módulos ausentes */}
                 <Route path="*" element={
                     <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-slate-100">
