@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
-import { num, calcularPeca, precoParaMargem, precoSugerido, canalComFrete, margemDaPeca, resultadoVenda, gerarFicha, custoPorUnidade, PECA_VAZIA } from './custos3d.js';
+import { num, calcularPeca, precoParaMargem, precoSugerido, canalComFrete, margemDaPeca, horasPorPeca, formatarTempo, composicaoPeca, resultadoVenda, gerarFicha, custoPorUnidade, PECA_VAZIA } from './custos3d.js';
 import { interpretarGcode, lerArquivoFatiador } from './lerFatiador.js';
 
 const perto = (a, b, t = 0.001) => assert.ok(Math.abs(a - b) < t, `${a} != ${b}`);
@@ -54,6 +54,18 @@ test('preço final ,99, frete e margem da peça', () => {
     assert.equal(canalComFrete({ id: 'a', taxaFixa: '4' }, { frete: '12,50' }).taxaFixa, 16.5);
     assert.equal(canalComFrete({ taxaFixa: 4 }, {}).taxaFixa, 4);
     assert.deepEqual([{}, { margemPerc: '' }, { margemPerc: 0 }, { margemPerc: 25 }].map(p => margemDaPeca(p, config)), [40, 40, 0, 25]);
+});
+
+test('tempo de impressão por peça', () => {
+    const t = (horas, minutos, pecasPorMesa) => formatarTempo(horasPorPeca({ horas, minutos, pecasPorMesa }));
+    assert.deepEqual([t('3', '', 1), t(1, 30, 1), t('', '45', ''), t(10, 0, 4), t(1, 59.8, 1), t('', 1, 10), t('', '', 1)],
+        ['3h', '1h 30min', '45min', '2h 30min', '2h', '1min', '']);
+});
+
+test('composição do orçamento traz quantidades por peça e nenhum valor', () => {
+    const p = { ...peca, materiais: [{ insumoId: 'pla', gramas: '25,5' }, { insumoId: 'apagado', gramas: 1 }, { insumoId: 'pla', gramas: '' }], outrosCustos: '9,99' };
+    assert.deepEqual(composicaoPeca(p, insumos), [['Tempo de impressão', '5h'], ['Material', 'PLA (12,8 g), Filamento (0,5 g)'], ['Componentes', 'Caixa (1)']]);
+    assert.deepEqual(composicaoPeca(PECA_VAZIA, insumos), []);
 });
 
 test('ficha bate com a conta da tela Custos de Produtos', () => {

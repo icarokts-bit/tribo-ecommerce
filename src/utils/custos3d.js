@@ -50,11 +50,37 @@ export const custoHoraImpressora = (imp) => {
     return (vida > 0 ? num(imp?.precoCompra) / vida : 0) + num(imp?.manutencaoHora);
 };
 
+// Tempo de máquina de UMA peça, em horas
+export const horasPorPeca = (peca) => (num(peca.horas) + num(peca.minutos) / 60) / Math.max(1, Math.floor(num(peca.pecasPorMesa)));
+
+/** 1.5 vira "1h 30min". Vazio quando não há tempo. */
+export function formatarTempo(horas) {
+    if (!(horas > 0)) return '';
+    const min = Math.max(1, Math.round(horas * 60));
+    return [min >= 60 && `${Math.floor(min / 60)}h`, min % 60 > 0 && `${min % 60}min`].filter(Boolean).join(' ');
+}
+
+/** O que vai em UMA peça, para o orçamento do cliente. Só quantidades, nunca valores. */
+export function composicaoPeca(peca, insumos) {
+    const porMesa = Math.max(1, Math.floor(num(peca.pecasPorMesa)));
+    const descrever = (id, qtd, padrao, unPadrao) => {
+        const insumo = insumos.find(i => i.id === id);
+        const un = insumo?.unidade || unPadrao;
+        const n = qtd.toLocaleString('pt-BR', { maximumFractionDigits: qtd < 1 ? 2 : 1 });
+        return `${insumo?.nome || padrao} (${n}${un.startsWith('un') ? '' : ` ${un}`})`;
+    };
+    return [
+        ['Tempo de impressão', formatarTempo(horasPorPeca(peca))],
+        ['Material', (peca.materiais || []).filter(m => num(m.gramas) > 0).map(m => descrever(m.insumoId, num(m.gramas) / porMesa, 'Filamento', 'g')).join(', ')],
+        ['Componentes', (peca.extras || []).filter(x => x.insumoId && num(x.qtd) > 0).map(x => descrever(x.insumoId, num(x.qtd), 'Componente', 'un')).join(', ')],
+    ].filter(([, texto]) => texto);
+}
+
 /** Custo de UMA peça. Tempo, material e preparo são informados por mesa e divididos. */
 export function calcularPeca(peca, { impressora, insumos = [], config = CONFIG_PADRAO }) {
     const porMesa = Math.max(1, Math.floor(num(peca.pecasPorMesa)));
     const achar = (id) => insumos.find(i => i.id === id);
-    const horas = (num(peca.horas) + num(peca.minutos) / 60) / porMesa;
+    const horas = horasPorPeca(peca);
 
     const usados = (peca.materiais || []).filter(m => m.insumoId || num(m.gramas) > 0);
     const material = usados.reduce((s, m) => s + custoPorUnidade(achar(m.insumoId)) * num(m.gramas), 0) / porMesa;

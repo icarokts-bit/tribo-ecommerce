@@ -123,7 +123,7 @@ function Modulo({ donoUid }) {
             } />
             <Route path="orcamento" element={
                 <Pagina titulo="Orçamento">
-                    <Orcamento key={pecaId || 'novo'} pecas={pecas} loja={loja} pecaInicial={pecaId} />
+                    <Orcamento key={pecaId || 'novo'} pecas={pecas} insumos={insumos} loja={loja} pecaInicial={pecaId} />
                 </Pagina>
             } />
             <Route path="impressoras" element={

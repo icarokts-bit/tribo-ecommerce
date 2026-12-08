@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import Icon from '../../components/Icon';
 import { formatMoney } from '../../utils/finance';
-import { num } from '../../utils/custos3d';
+import { num, composicaoPeca } from '../../utils/custos3d';
 import { Campo, Numero, Bloco, Foto, inputCls, btnPrimario } from './ui';
 
 // Margem zero na página esconde o endereço do site que o navegador imprime no rodapé.
@@ -43,6 +43,12 @@ function Folha({ loja, cliente, linhas, total, emissao, validade, observacoes })
                         <div className="flex-1 min-w-0">
                             <strong className="block text-base break-words">{l.nome}</strong>
                             <span className="text-slate-600">{String(l.qtd).replace('.', ',')} x {formatMoney(l.preco)}</span>
+                            {l.composicao.length > 0 && (
+                                <div className="mt-1 text-xs text-slate-600 break-words">
+                                    {l.qtd > 1 && <span className="block font-bold">Em cada peça:</span>}
+                                    {l.composicao.map(([rotulo, texto]) => <span key={rotulo} className="block">{rotulo}: {texto}</span>)}
+                                </div>
+                            )}
                         </div>
                         <strong className="text-base tabular-nums shrink-0">{formatMoney(l.total)}</strong>
                     </div>
@@ -60,10 +66,11 @@ function Folha({ loja, cliente, linhas, total, emissao, validade, observacoes })
     );
 }
 
-export default function Orcamento({ pecas, loja, pecaInicial }) {
+export default function Orcamento({ pecas, insumos, loja, pecaInicial }) {
     const [itens, setItens] = useState(() => pecas.filter(p => p.id === pecaInicial).map(novoItem));
     const [cliente, setCliente] = useState('');
     const [dias, setDias] = useState('7');
+    const [detalhar, setDetalhar] = useState(true);
     const [observacoes, setObservacoes] = useState('');
 
     // O título da página vira o nome do arquivo ao salvar em PDF
@@ -79,7 +86,7 @@ export default function Orcamento({ pecas, loja, pecaInicial }) {
         const p = pecas.find(y => y.id === x.id);
         const qtd = Math.floor(num(x.qtd));
         const preco = Math.round(num(x.preco) * 100) / 100;
-        return p ? [{ ...x, nome: p.nome, foto: p.foto, qtd, preco, total: qtd * preco }] : [];
+        return p ? [{ ...x, nome: p.nome, foto: p.foto, qtd, preco, total: qtd * preco, composicao: detalhar ? composicaoPeca(p, insumos) : [] }] : [];
     });
     const pronto = linhas.length > 0 && linhas.every(l => l.total > 0);
     const hoje = new Date();
@@ -128,6 +135,10 @@ export default function Orcamento({ pecas, loja, pecaInicial }) {
                         <Campo label="Cliente" className="col-span-2"><input value={cliente} onChange={e => setCliente(e.target.value)} className={inputCls} /></Campo>
                         <Campo label="Validade (dias)"><Numero inputMode="numeric" value={dias} onChange={setDias} /></Campo>
                     </div>
+                    <label className="flex items-center gap-2 text-sm font-bold text-slate-700 cursor-pointer">
+                        <input type="checkbox" checked={detalhar} onChange={e => setDetalhar(e.target.checked)} className="w-4 h-4 accent-teal-700" />
+                        Mostrar tempo, material e componentes, sem os valores
+                    </label>
                     <Campo label="Observações" dica="Prazo, forma de pagamento, frete, cores.">
                         <textarea rows={3} value={observacoes} onChange={e => setObservacoes(e.target.value)} className={inputCls} />
                     </Campo>
