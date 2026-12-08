@@ -34,6 +34,7 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
     const [desenhando, setDesenhando] = useState(false);
     const [avisoDesenho, setAvisoDesenho] = useState('');
     const leitura = useRef(0);
+    const esperaGiro = useRef(0);
 
     const set = (campo) => (valor) => setForm(f => ({ ...f, [campo]: valor }));
     const setLinha = (lista, i, dados) => setForm(f => ({ ...f, [lista]: f[lista].map((x, n) => (n === i ? { ...x, ...dados } : x)) }));
@@ -60,7 +61,17 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
         setForm(f => ({ ...f, desenho, tamanho: tamanhoPeca(p, nova.giro) }));
     };
 
+    // Redesenhar leva uma fração de segundo: espera a pessoa parar de arrastar
+    const girar = (giro) => {
+        const nova = { ...vista, giro };
+        setVista(nova);
+        setDesenhando(true);
+        clearTimeout(esperaGiro.current);
+        esperaGiro.current = setTimeout(() => { mostrarDesenho(modelos, nova); setDesenhando(false); }, 150);
+    };
+
     const lerDesenho = async (file) => {
+        clearTimeout(esperaGiro.current);
         const vez = ++leitura.current;
         setModelos(null);
         setAvisoDesenho('');
@@ -81,7 +92,7 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
         }
     };
 
-    const removerDesenho = () => { setModelos(null); setAvisoDesenho(''); setForm(f => ({ ...f, desenho: '', tamanho: '' })); };
+    const removerDesenho = () => { clearTimeout(esperaGiro.current); setDesenhando(false); setModelos(null); setAvisoDesenho(''); setForm(f => ({ ...f, desenho: '', tamanho: '' })); };
 
     const lerArquivo = async (e) => {
         const file = e.target.files[0];
@@ -186,22 +197,24 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
                         <div className="flex flex-wrap items-center gap-4">
                             {form.desenho && <img src={form.desenho} alt={`Desenho da peça com as medidas: ${form.tamanho}`} className="w-52 rounded-xl border border-slate-200" />}
                             <div className="flex-1 min-w-48 space-y-2">
-                                {desenhando && <p role="status" className="text-sm font-bold text-slate-600">Desenhando a peça...</p>}
+                                {desenhando && !form.desenho && <p role="status" className="text-sm font-bold text-slate-600">Desenhando a peça...</p>}
                                 {form.desenho && (
                                     <>
                                         <p className="text-sm font-black text-slate-900">{form.tamanho}</p>
                                         {modelos?.length > 1 && (
                                             <Campo label="Peça do desenho">
-                                                <select value={vista.peca} onChange={e => mostrarDesenho(modelos, { peca: Number(e.target.value), giro: 0 })} className={inputCls}>
+                                                <select value={vista.peca} onChange={e => { clearTimeout(esperaGiro.current); setDesenhando(false); mostrarDesenho(modelos, { peca: Number(e.target.value), giro: 0 }); }} className={inputCls}>
                                                     {modelos.map((m, i) => <option key={i} value={i}>{m.mesa ? 'Tudo que está na mesa' : `Peça ${i + 1}`}: {tamanhoPeca(m)}</option>)}
                                                 </select>
                                             </Campo>
                                         )}
-                                        <div className="flex gap-4">
-                                            {modelos && <button type="button" onClick={() => mostrarDesenho(modelos, { ...vista, giro: (vista.giro + 1) % 4 })} className="text-sm font-black text-teal-700 cursor-pointer">Girar</button>}
-                                            <button type="button" onClick={removerDesenho} className="text-sm font-bold text-slate-500 hover:text-red-600 cursor-pointer">Remover desenho</button>
-                                        </div>
-                                        <p className="text-xs text-slate-500">Aparece no orçamento para o cliente saber o tamanho.</p>
+                                        {modelos && (
+                                            <Campo label="Girar a peça" dica="Arraste até ficar de frente. Largura e profundidade acompanham o giro.">
+                                                <input type="range" min="0" max="355" step="5" value={vista.giro} onChange={e => girar(Number(e.target.value))} className="w-full accent-teal-700 cursor-pointer" />
+                                            </Campo>
+                                        )}
+                                        <p className="text-xs text-slate-500">Aparece no orçamento para o cliente saber o tamanho.{!modelos && ' Para girar, suba o arquivo de novo.'}</p>
+                                        <button type="button" onClick={removerDesenho} className="text-sm font-bold text-slate-500 hover:text-red-600 cursor-pointer">Remover desenho</button>
                                     </>
                                 )}
                                 {avisoDesenho && <p role="status" className="text-xs font-bold text-amber-800">{avisoDesenho}</p>}

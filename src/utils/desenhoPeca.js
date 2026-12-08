@@ -3,12 +3,11 @@
 import { fluxosGcode } from './lerFatiador.js';
 
 const MAX_TRECHOS = 6e6;
-const CAMPOS = 6; // x0, y0, x1, y1, z, tipo: 1 parede externa, 2 parede interna, 0 o resto
+const CAMPOS = 5; // x0, y0, x1, y1, z
 
 // Não fazem parte da peça, ou ficam escondidos dentro dela
 const IGNORAR = /support|skirt|brim|custom|prime|wipe|flush|raft|^(sparse infill|internal infill|fill|undefined)$/i;
 const PAREDE = /^(outer wall|overhang wall|external perimeter|overhang perimeter|wall-outer)$/i;
-const PAREDE_INTERNA = /^(inner wall|perimeter|wall-inner)$/i;
 
 // Lê "G1 X10 Y5 E.2" para v. Sem split nem regex: são milhões de linhas.
 const v = { X: NaN, Y: NaN, Z: NaN, E: NaN, I: NaN, J: NaN };
@@ -27,12 +26,12 @@ const lerEixos = (l) => {
 export function criarLeitor() {
     const objetos = new Map();
     let x = 0, y = 0, z = 0, e = 0, relativo = false, eRelativo = false;
-    let nome = '', objeto = null, tipo = 0, valendo = false, pausado = false, largura = 0.42, camada = 0, total = 0;
+    let nome = '', objeto = null, parede = false, valendo = false, pausado = false, largura = 0.42, camada = 0, total = 0;
 
     const guardar = (x0, y0, x1, y1) => {
         if (++total > MAX_TRECHOS) throw new Error('arquivo grande demais');
         if (!objeto) {
-            objeto = objetos.get(nome) || { nome, n: 0, dados: new Float32Array(6144), largura: 0.42, base: Math.max(0, camada ? z - camada : 0) };
+            objeto = objetos.get(nome) || { nome, n: 0, dados: new Float32Array(5120), largura: 0.42, base: Math.max(0, camada ? z - camada : 0) };
             objetos.set(nome, objeto);
         }
         if (objeto.n + CAMPOS > objeto.dados.length) {
@@ -40,9 +39,9 @@ export function criarLeitor() {
             maior.set(objeto.dados);
             objeto.dados = maior;
         }
-        if (tipo === 1) objeto.largura = largura;
+        if (parede) objeto.largura = largura;
         const d = objeto.dados, i = objeto.n;
-        d[i] = x0; d[i + 1] = y0; d[i + 2] = x1; d[i + 3] = y1; d[i + 4] = z; d[i + 5] = tipo;
+        d[i] = x0; d[i + 1] = y0; d[i + 2] = x1; d[i + 3] = y1; d[i + 4] = z;
         objeto.n += CAMPOS;
     };
 
@@ -69,7 +68,7 @@ export function criarLeitor() {
         if ((m = l.match(/^;\s*(?:TYPE|FEATURE):\s*(.+)/))) {
             const t = m[1].trim();
             valendo = !IGNORAR.test(t);
-            tipo = PAREDE.test(t) ? 1 : PAREDE_INTERNA.test(t) ? 2 : 0;
+            parede = PAREDE.test(t);
             pausado = false;
         } else if ((m = l.match(/^;\s*(?:LINE_)?WIDTH:\s*([\d.]+)/))) largura = Number(m[1]);
         else if ((m = l.match(/^;\s*(?:LAYER_)?HEIGHT:\s*([\d.]+)/) || l.match(/^;Layer height:\s*([\d.]+)/))) camada = Number(m[1]);
@@ -166,10 +165,9 @@ export function medir(objeto) {
 export function separar(objeto) {
     const { dados: d, n } = objeto;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (let i = 0; i < n; i += 2) {
-        if (i % CAMPOS === 4) continue;
-        x0 = Math.min(x0, d[i]); x1 = Math.max(x1, d[i]);
-        y0 = Math.min(y0, d[i + 1]); y1 = Math.max(y1, d[i + 1]);
+    for (let i = 0; i < n; i += CAMPOS) {
+        x0 = Math.min(x0, d[i], d[i + 2]); x1 = Math.max(x1, d[i], d[i + 2]);
+        y0 = Math.min(y0, d[i + 1], d[i + 3]); y1 = Math.max(y1, d[i + 1], d[i + 3]);
     }
     const colunas = Math.floor(x1 - x0) + 3, celulas = colunas * (Math.floor(y1 - y0) + 3);
     if (!(celulas < 4e6)) return [objeto];
@@ -236,21 +234,70 @@ export async function lerPecas(file) {
 
 const cm = (mm) => Math.max(0.1, mm / 10).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 
-/** Largura x profundidade x altura. "giro" conta quartos de volta. */
-export const tamanhoPeca = (p, giro = 0) => `${(giro % 2 ? [p.y, p.x, p.z] : [p.x, p.y, p.z]).map(cm).join(' x ')} cm`;
+// Medidas vistas de frente, com a peça girada "giro" graus na mesa
+const medidas = (p, giro) => {
+    const e = extensao(p.pontos, p.graus + giro);
+    return [e.x + p.largura, e.y + p.largura, p.z];
+};
+
+/** Largura x profundidade x altura */
+export const tamanhoPeca = (p, giro = 0) => `${medidas(p, giro).map(cm).join(' x ')} cm`;
+
+/**
+ * Sombreia a peça a partir de um mapa com a altura (mm) de cada pixel; NaN é fundo.
+ * Na vista inclinada, altura e posição na tela bastam para saber a inclinação da superfície.
+ */
+function sombrear(mapa, larg, alt, esc, ce, se) {
+    const raio = Math.max(2, Math.min(8, Math.ceil(0.3 * esc))); // alisa os degraus das camadas
+    const salto = Math.max(0.8, (raio * 2.5) / esc);             // diferença maior que isso é outra superfície
+    const alisar = (de, passo) => {
+        const para = new Float32Array(de.length).fill(NaN);
+        for (let i = 0; i < de.length; i++) {
+            const z = de[i];
+            if (z !== z) continue;
+            let soma = z, n = 1;
+            for (let k = 1; k <= raio; k++) {
+                const a = de[i - k * passo], b = de[i + k * passo];
+                // Aos pares, para não entortar a inclinação perto das bordas
+                if (Math.abs(a - z) < salto && Math.abs(b - z) < salto) { soma += a + b; n += 2; } else break;
+            }
+            para[i] = soma / n;
+        }
+        return para;
+    };
+    let z = mapa;
+    for (let v = 0; v < 2; v++) z = alisar(alisar(z, 1), larg);
+
+    const imagem = new ImageData(larg, alt), px = imagem.data;
+    for (let i = 0; i < z.length; i++) {
+        if (z[i] !== z[i]) continue;
+        let borda = false;
+        const inclinacao = (passo) => {
+            const a = z[i] - z[i - passo], b = z[i + passo] - z[i];
+            const va = Math.abs(a) < salto, vb = Math.abs(b) < salto;
+            if (!va || !vb) borda = true;
+            return (va && vb ? (a + b) / 2 : va ? a : vb ? b : 0) * esc;
+        };
+        const nx = -inclinacao(1) / se, ny = (ce + inclinacao(larg)) / se; // na tela, y cresce para baixo
+        const luz = Math.max(0, (nx * -0.45 + ny * 0.55 + 0.7) / Math.hypot(nx, ny, 1));
+        const t = (0.3 + 0.7 * luz) * (borda ? 0.75 : 1);
+        px[i * 4] = 190 * t; px[i * 4 + 1] = 211 * t; px[i * 4 + 2] = 235 * t; px[i * 4 + 3] = 255;
+    }
+    return imagem;
+}
 
 const LADO = 640, FONTE = 34, AFASTAR = 24;
 
-/** Vista de cima e de frente, com as três medidas. Devolve um JPEG em data URL. */
+/** Vista de frente, um pouco do alto e da direita, com as três medidas. Devolve um JPEG em data URL. */
 export function desenharPeca(p, giro = 0) {
-    const [W, D, H] = giro % 2 ? [p.y, p.x, p.z] : [p.x, p.y, p.z];
-    const a = Math.PI / 6;
-    const elevacao = (H < Math.max(W, D) * 0.15 ? 55 : 32) * Math.PI / 180; // peça baixa é vista mais de cima
+    const [W, D, H] = medidas(p, giro);
+    const baixa = H < Math.max(W, D) * 0.3; // peça baixa é vista mais de cima
+    const a = (baixa ? 30 : 20) * Math.PI / 180, elevacao = (baixa ? 55 : 25) * Math.PI / 180;
     const ca = Math.cos(a), sa = Math.sin(a), ce = Math.cos(elevacao), se = Math.sin(elevacao);
     const projetar = (x, y, z) => [x * ca + y * sa, -(z * ce + (y * ca - x * sa) * se)];
 
     const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const ctx = canvas.getContext('2d');
     const fonte = `bold ${FONTE}px Arial, sans-serif`;
     ctx.font = fonte;
 
@@ -284,50 +331,44 @@ export function desenharPeca(p, giro = 0) {
     canvas.height = Math.ceil(lim[3] - lim[1] + 20);
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.translate((LADO - lim[2] - lim[0]) / 2, 10 - lim[1]);
+    const ox = (LADO - lim[2] - lim[0]) / 2, oy = 10 - lim[1];
 
     // Gira os pontos da mesa para a peça ficar reta, encostada na origem
-    const graus = p.graus + giro * 90;
+    const graus = p.graus + giro;
     const ext = extensao(p.pontos, graus);
     const c = Math.cos(graus * Math.PI / 180), s = Math.sin(graus * Math.PI / 180);
-    const ponto = (x, y, z) => projetar(x * c + y * s - ext.x0 + p.largura / 2, y * c - x * s - ext.y0 + p.largura / 2, z - p.base);
+    const dx = p.largura / 2 - ext.x0, dy = p.largura / 2 - ext.y0;
 
     // De baixo para cima: vista do alto, uma camada só pode ser coberta pelas de cima
-    ctx.lineWidth = Math.max(1.6, p.largura * 1.3 * esc);
-    ctx.lineCap = ctx.lineWidth > 3 ? 'round' : 'square'; // em linha fina não se nota, e é bem mais rápido
-    // Lote 0: face de cima. 1 a TONS: paredes externas, conforme a luz. Depois, as internas.
-    const TONS = 12, CIMA = '#c3d0de';
-    let lotes = [], z = null;
-    const pintar = () => {
-        lotes.forEach((lote, k) => {
-            // A parede interna só fica à mostra de lado em peça oca; com tampa, faz parte da face de cima
-            ctx.strokeStyle = k === 0 || (k > TONS && lotes[0]) ? CIMA : `hsl(213 24% ${34 + (((k - 1) % TONS) / (TONS - 1)) * 28}%)`;
-            for (let i = 0; i < lote.length;) {
-                ctx.beginPath();
-                for (const fim = Math.min(lote.length, i + 4000); i < fim; i += 4) { ctx.moveTo(lote[i], lote[i + 1]); ctx.lineTo(lote[i + 2], lote[i + 3]); }
-                ctx.stroke();
-            }
-        });
-        lotes = [];
-    };
-    const d = p.dados, minimo = 2 / esc;
+    const NITIDEZ = 2, larg = LADO * NITIDEZ, alt = canvas.height * NITIDEZ, e = esc * NITIDEZ;
+    const mapa = new Float32Array(larg * alt).fill(NaN);
+    const rx = Math.max(1, p.largura * 0.65 * e), ry = Math.max(1, p.largura * Math.max(0.65 * se, 0.4 * ce) * e);
+    const d = p.dados;
     for (let i = 0; i < p.n; i += CAMPOS) {
-        const x0 = d[i], y0 = d[i + 1], tipo = d[i + 5];
-        if (d[i + 4] !== z) { pintar(); z = d[i + 4]; }
-        // Junta os pedacinhos menores que dois pixels
-        while (i + CAMPOS < p.n && Math.abs(d[i + 2] - x0) + Math.abs(d[i + 3] - y0) < minimo
-            && d[i + 6] === d[i + 2] && d[i + 7] === d[i + 3] && d[i + 10] === z && d[i + 11] === tipo) i += CAMPOS;
-        let k = 0;
-        if (tipo) {
-            const dx = d[i + 2] - x0, dy = d[i + 3] - y0, l = Math.hypot(dx, dy) || 1;
-            let nx = (dy * c - dx * s) / l, ny = -(dx * c + dy * s) / l; // normal da parede, já girada
-            if (nx * sa - ny * ca < 0) { nx = -nx; ny = -ny; } // o lado virado para quem olha
-            k = 1 + Math.round(((nx * -0.5 + ny * -0.87 + 1) / 2) * (TONS - 1)) + (tipo === 2 ? TONS : 0);
+        const x0 = d[i], y0 = d[i + 1], camada = d[i + 4], z = camada - p.base;
+        // Junta os pedacinhos seguidos que, somados, não passam de um pixel da imagem final
+        while (i + CAMPOS < p.n && Math.abs(d[i + 2] - x0) + Math.abs(d[i + 3] - y0) < NITIDEZ / e
+            && d[i + 5] === d[i + 2] && d[i + 6] === d[i + 3] && d[i + 9] === camada) i += CAMPOS;
+        const ax = x0 * c + y0 * s + dx, ay = y0 * c - x0 * s + dy;
+        const bx = d[i + 2] * c + d[i + 3] * s + dx, by = d[i + 3] * c - d[i + 2] * s + dy;
+        const u0 = (ax * ca + ay * sa) * e + ox * NITIDEZ, v0 = -(z * ce + (ay * ca - ax * sa) * se) * e + oy * NITIDEZ;
+        const du = (bx * ca + by * sa) * e + ox * NITIDEZ - u0, dv = -(z * ce + (by * ca - bx * sa) * se) * e + oy * NITIDEZ - v0;
+        const passos = Math.max(1, Math.ceil(Math.max(Math.abs(du) / rx, Math.abs(dv) / ry)));
+        for (let k = 0; k <= passos; k++) {
+            const u = u0 + (du * k) / passos, v = v0 + (dv * k) / passos;
+            const ini = Math.max(0, Math.round(u - rx)), fim = Math.min(larg, Math.round(u + rx));
+            for (let l = Math.max(0, Math.round(v - ry)), ate = Math.min(alt, Math.round(v + ry)); l < ate; l++) {
+                for (let q = l * larg + ini, ultimo = l * larg + fim; q < ultimo; q++) mapa[q] = z;
+            }
         }
-        const [ax, ay] = ponto(x0, y0, z), [bx, by] = ponto(d[i + 2], d[i + 3], z);
-        (lotes[k] ||= []).push(ax * esc, ay * esc, bx * esc, by * esc);
     }
-    pintar();
+    const grande = document.createElement('canvas');
+    grande.width = larg;
+    grande.height = alt;
+    grande.getContext('2d').putImageData(sombrear(mapa, larg, alt, e, ce, se), 0, 0);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(grande, 0, 0, LADO, canvas.height);
+    ctx.translate(ox, oy);
 
     ctx.strokeStyle = ctx.fillStyle = '#0f172a';
     ctx.font = fonte;
