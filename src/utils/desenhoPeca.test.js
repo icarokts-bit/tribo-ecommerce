@@ -13,7 +13,7 @@ const caixa = (w, d, cx, cy, g = 0) => {
     return [`G1 ${ponto(-x, -y, cx, cy, g)} F9000`, ...[[x, -y], [x, y], [-x, y], [-x, -y]].map(q => `G1 ${ponto(...q, cx, cy, g)} E1`)].join('\n');
 };
 const camadas = (n, f) => Array.from({ length: n }, (_, i) => `;HEIGHT:0.2\nG1 Z${((i + 1) * 0.2).toFixed(2)}\n${f(i)}`).join('\n');
-const ler = async (texto, nome = 'a.gcode') => (await lerPecas(new File([texto], nome))).map(p => tamanhoPeca(p));
+const ler = async (texto, nome = 'a.gcode') => (await lerPecas([new File([texto], nome)])).map(p => tamanhoPeca(p));
 
 test('mede só a peça: sem purga, saia, suporte, torre nem troca de filamento', async () => {
     const g = `M83\nG1 X0 Y0\nG1 X250 E9\n${camadas(50, () => `;TYPE:Skirt/Brim\n${caixa(90, 90, 100, 100)}\n;TYPE:Support material\n${caixa(80, 80, 100, 100)}\n;TYPE:External perimeter\n;WIDTH:0.4\n${caixa(40, 25, 100, 100)}\nM620 S1A\nG91\nG1 Z3\nG90\n${caixa(200, 200, 100, 100)}\nG91\nG1 Z-3\nG90\nM621 S1A\n;TYPE:Wipe tower\n${caixa(150, 20, 100, 100)}`)}`;

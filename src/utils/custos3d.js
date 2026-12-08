@@ -63,6 +63,12 @@ export function formatarTempo(horas) {
 /** O que vai em UMA peça, para o orçamento do cliente. Só quantidades, nunca valores. */
 export function composicaoPeca(peca, insumos) {
     const porMesa = Math.max(1, Math.floor(num(peca.pecasPorMesa)));
+    // O mesmo item em duas linhas (mesas ou cores diferentes) aparece somado
+    const somar = (linhas, campo) => {
+        const total = new Map();
+        linhas.filter(x => num(x[campo]) > 0).forEach(x => total.set(x.insumoId, (total.get(x.insumoId) || 0) + num(x[campo])));
+        return [...total];
+    };
     const descrever = (id, qtd, padrao, unPadrao) => {
         const insumo = insumos.find(i => i.id === id);
         const un = insumo?.unidade || unPadrao;
@@ -71,8 +77,8 @@ export function composicaoPeca(peca, insumos) {
     };
     return [
         { rotulo: 'Tempo de impressão', texto: formatarTempo(horasPorPeca(peca)) },
-        { rotulo: 'Material', texto: (peca.materiais || []).filter(m => num(m.gramas) > 0).map(m => descrever(m.insumoId, num(m.gramas) / porMesa, 'Filamento', 'g')).join(', ') },
-        { rotulo: 'Componentes', texto: (peca.extras || []).filter(x => x.insumoId && num(x.qtd) > 0).map(x => descrever(x.insumoId, num(x.qtd), 'Componente', 'un')).join(', ') },
+        { rotulo: 'Material', texto: somar(peca.materiais || [], 'gramas').map(([id, g]) => descrever(id, g / porMesa, 'Filamento', 'g')).join(', ') },
+        { rotulo: 'Componentes', texto: somar((peca.extras || []).filter(x => x.insumoId), 'qtd').map(([id, q]) => descrever(id, q, 'Componente', 'un')).join(', ') },
     ].filter(x => x.texto);
 }
 

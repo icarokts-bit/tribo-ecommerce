@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { num, calcularPeca, precoParaMargem, precoSugerido, canalComFrete, margemDaPeca, horasPorPeca, formatarTempo, composicaoPeca, resultadoVenda, gerarFicha, custoPorUnidade, PECA_VAZIA } from './custos3d.js';
-import { interpretarGcode, lerArquivoFatiador } from './lerFatiador.js';
+import { interpretarGcode, lerArquivoFatiador, lerArquivosFatiador } from './lerFatiador.js';
 
 const perto = (a, b, t = 0.001) => assert.ok(Math.abs(a - b) < t, `${a} != ${b}`);
 const impressora = { precoCompra: 4000, vidaUtilHoras: 5000, manutencaoHora: 0.2, potenciaWatts: 200 }; // R$ 1,00/h
@@ -103,6 +103,14 @@ test('.gcode.3mf soma as mesas; projeto sem fatiar é recusado', async () => {
     assert.deepEqual([r.horas, r.minutos, r.filamentos, r.mesas, r.nome], [1, 30, [42.5], 2, 'Vaso Grande']);
     await assert.rejects(lerArquivoFatiador(new File([zip('3D/3dmodel.model', '<x/>')], 'a.3mf')), /sem o fatiamento/);
     await assert.rejects(lerArquivoFatiador(new File(['x'], 'a.ctb')), /não suportado/);
+});
+
+test('várias mesas em arquivos separados: soma o tempo e junta filamentos iguais', async () => {
+    const g = (ids, pesos, min) => new File([`; filament: ${ids}\n; filament used [g] = ${pesos}\n; estimated printing time (normal mode) = ${min}m 0s\n; filament_colour = #C0A080;#503010;#ffffff\n; filament_type = PLA;PLA;PETG\n`], 'mesa.gcode');
+    const r = await lerArquivosFatiador([g('1', '200.00', 50), g('2', '0.00, 30.00, 0.00', 40), g('3,1', '10.00, 5.00', 30)]);
+    assert.deepEqual([r.horas, r.minutos, r.mesas, r.semTempo], [2, 0, 3, false]);
+    assert.deepEqual(r.materiais, [{ cor: '#C0A080', tipo: 'PLA', gramas: 210 }, { cor: '#503010', tipo: 'PLA', gramas: 30 }, { cor: '#FFFFFF', tipo: 'PETG', gramas: 5 }]);
+    await assert.rejects(lerArquivosFatiador([g('1', '1', 1), new File(['x'], 'b.gcode')]), /^Error: b.gcode: Não achei/);
 });
 
 test('num entende milhar e decimal brasileiros', () => {

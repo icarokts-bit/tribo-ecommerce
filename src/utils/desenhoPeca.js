@@ -199,10 +199,12 @@ export function separar(objeto) {
     return partes;
 }
 
-/** Peças diferentes do arquivo, da maior para a menor. Cópias iguais aparecem uma vez. "mesa" é o conjunto todo. */
-export async function lerPecas(file) {
+/** Peças diferentes do arquivo, da maior para a menor. Cópias iguais aparecem uma vez. "mesa" é o número da mesa, no conjunto todo dela. */
+export async function lerPecas(files) {
     const todas = [], mesas = [];
-    for (const fluxo of await fluxosGcode(file)) {
+    let mesa = 0;
+    for (const file of files) for (const fluxo of await fluxosGcode(file)) {
+        mesa++;
         const leitor = criarLeitor();
         const texto = new TextDecoder(), entrada = fluxo.getReader();
         let resto = '', lidos = 0;
@@ -220,7 +222,7 @@ export async function lerPecas(file) {
         const partes = separados.length ? separados : objetos.flatMap(separar);
         todas.push(...partes.map(medir));
         // Produto feito de partes soltas, como um nome em letras: dá para medir o conjunto
-        if (!separados.length && partes.length > 1) mesas.push(...objetos.map(o => ({ ...medir(o), mesa: true })));
+        if (!separados.length && partes.length > 1) mesas.push(...objetos.map(o => ({ ...medir(o), mesa })));
     }
     const vistas = new Set();
     const pecas = todas

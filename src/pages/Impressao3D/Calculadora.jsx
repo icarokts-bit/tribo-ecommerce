@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import Icon from '../../components/Icon';
 import { formatMoney } from '../../utils/finance';
 import { num, calcularPeca, precoSugerido, canalComFrete, margemDaPeca, resultadoVenda, PECA_VAZIA } from '../../utils/custos3d';
-import { lerArquivoFatiador } from '../../utils/lerFatiador';
+import { lerArquivosFatiador } from '../../utils/lerFatiador';
 import { lerPecas, desenharPeca, tamanhoPeca } from '../../utils/desenhoPeca';
 import { reduzirFoto } from '../../utils/foto';
 import { Campo, Numero, Bloco, Foto, inputCls, btnPrimario, btnSecundario } from './ui';
@@ -70,7 +70,7 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
         esperaGiro.current = setTimeout(() => { mostrarDesenho(modelos, nova); setDesenhando(false); }, 150);
     };
 
-    const lerDesenho = async (file) => {
+    const lerDesenho = async (files) => {
         clearTimeout(esperaGiro.current);
         const vez = ++leitura.current;
         setModelos(null);
@@ -78,7 +78,7 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
         setDesenhando(true);
         setForm(f => ({ ...f, desenho: '', tamanho: '' }));
         try {
-            const lista = await lerPecas(file);
+            const lista = await lerPecas(files);
             if (vez !== leitura.current) return; // outro arquivo foi escolhido
             if (!lista.length) throw new Error('sem movimentos reconhecidos');
             mostrarDesenho(lista, { peca: 0, giro: 0 });
@@ -95,26 +95,32 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
     const removerDesenho = () => { clearTimeout(esperaGiro.current); setDesenhando(false); setModelos(null); setAvisoDesenho(''); setForm(f => ({ ...f, desenho: '', tamanho: '' })); };
 
     const lerArquivo = async (e) => {
-        const file = e.target.files[0];
+        const files = [...e.target.files];
         e.target.value = '';
-        if (!file) return;
+        if (!files.length) return;
         try {
-            const r = await lerArquivoFatiador(file);
+            const r = await lerArquivosFatiador(files);
             setForm(f => ({
                 ...f,
                 nome: f.nome || r.nome,
                 // Só troca o que o arquivo trouxe
-                ...(r.segundos ? { horas: r.horas, minutos: r.minutos } : {}),
-                ...(r.filamentos.length ? { materiais: r.filamentos.map((g, i) => ({ insumoId: f.materiais[i]?.insumoId || '', gramas: gramasTexto(g) })) } : {}),
+                ...(r.horas || r.minutos ? { horas: r.horas, minutos: r.minutos } : {}),
+                ...(r.materiais.length ? {
+                    // Mantém o material já escolhido para a mesma cor; sem cor no arquivo, vale a posição
+                    materiais: r.materiais.map(({ cor, gramas }, i) => ({
+                        insumoId: (f.materiais.find(m => cor && m.cor === cor) || (f.materiais[i]?.cor && cor ? null : f.materiais[i]))?.insumoId || '',
+                        gramas: gramasTexto(gramas), cor,
+                    })),
+                } : {}),
             }));
-            const partes = [`${file.name} lido.`];
-            if (r.mesas > 1) partes.push(`Soma de ${r.mesas} mesas.`);
+            const partes = [files.length > 1 ? `${files.length} arquivos lidos.` : `${files[0].name} lido.`];
+            if (r.mesas > 1) partes.push(`Tempo e material são a soma de ${r.mesas} mesas.`);
             if (r.estimado) partes.push('O Cura só informa metros: o peso foi estimado para PLA de 1,75 mm. Ajuste se usar outro material.');
-            if (!r.segundos) partes.push('O arquivo não traz o tempo: preencha abaixo.');
-            if (!r.filamentos.length) partes.push('O arquivo não traz o peso: preencha abaixo.');
-            partes.push('Confira quantas peças saem nessa impressão.');
+            if (r.semTempo) partes.push(files.length > 1 ? 'Há arquivo sem o tempo: complete abaixo.' : 'O arquivo não traz o tempo: preencha abaixo.');
+            if (r.semPeso) partes.push(files.length > 1 ? 'Há arquivo sem o peso: complete abaixo.' : 'O arquivo não traz o peso: preencha abaixo.');
+            partes.push(r.mesas > 1 ? 'Se as mesas juntas formam 1 produto, deixe 1 em "Peças na mesa".' : 'Confira quantas peças saem nessa impressão.');
             setAviso({ texto: partes.join(' ') });
-            lerDesenho(file);
+            lerDesenho(files);
         } catch (err) {
             setAviso({ erro: true, texto: err.message });
         }
@@ -166,9 +172,9 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
                         <Icon name="file-plus" size={22} className="text-teal-700 shrink-0" />
                         <span>
                             <span className="block text-sm font-black text-teal-900">Preencher com o arquivo do fatiador</span>
-                            <span className="block text-xs text-teal-800">.gcode ou .gcode.3mf do Bambu Studio, OrcaSlicer, PrusaSlicer ou Cura</span>
+                            <span className="block text-xs text-teal-800">.gcode ou .gcode.3mf do Bambu Studio, OrcaSlicer, ElegooSlicer, PrusaSlicer ou Cura. Produto em várias placas: selecione todos os arquivos juntos.</span>
                         </span>
-                        <input type="file" accept=".gcode,.gco,.g,.3mf" onChange={lerArquivo} className="sr-only" />
+                        <input type="file" accept=".gcode,.gco,.g,.3mf" multiple onChange={lerArquivo} className="sr-only" />
                     </label>
                     {avisoEl}
 
@@ -204,7 +210,7 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
                                         {modelos?.length > 1 && (
                                             <Campo label="Peça do desenho">
                                                 <select value={vista.peca} onChange={e => { clearTimeout(esperaGiro.current); setDesenhando(false); mostrarDesenho(modelos, { peca: Number(e.target.value), giro: 0 }); }} className={inputCls}>
-                                                    {modelos.map((m, i) => <option key={i} value={i}>{m.mesa ? 'Tudo que está na mesa' : `Peça ${i + 1}`}: {tamanhoPeca(m)}</option>)}
+                                                    {modelos.map((m, i) => <option key={i} value={i}>{m.mesa ? `Tudo que está na mesa ${m.mesa}` : `Peça ${i + 1}`}: {tamanhoPeca(m)}</option>)}
                                                 </select>
                                             </Campo>
                                         )}
@@ -238,6 +244,7 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
                 <Bloco titulo="Material da impressão inteira" acao={<button type="button" onClick={() => addLinha('materiais', { insumoId: '', gramas: '' })} className={linkAdicionar}>+ Outra cor ou material</button>}>
                     {form.materiais.map((m, i) => (
                         <div key={i} className="flex items-center gap-2">
+                            {m.cor && <span title="Cor no fatiador" className="w-5 h-5 shrink-0 rounded-full border border-slate-300" style={{ backgroundColor: m.cor }} />}
                             <select aria-label="Material" value={m.insumoId} onChange={e => setLinha('materiais', i, { insumoId: e.target.value })} className={`${inputCls} min-w-0`}>
                                 <option value="">Escolha o material...</option>
                                 {materiaisEstoque.map(x => <option key={x.id} value={x.id}>{x.nome}</option>)}
