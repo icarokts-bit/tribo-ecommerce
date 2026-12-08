@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import { auth, db } from './firebase';
 import Icon from './components/Icon';
+import ConfirmarEmailMaster from './components/ConfirmarEmailMaster';
 import { carregarPermissoes, podeEntrarSemVerificar, ehMaster } from './utils/acesso';
 import { p, getLocalDateStr, getLocalMonthStr } from './utils/finance';
 import useFinanceiro from './hooks/useFinanceiro';
@@ -428,8 +429,8 @@ function App() {
                 <Route path="ajustes" element={<AjustesImpressao {...erpProps} />} />
                 
                 {/* Módulos vendidos à parte */}
-                <Route path="impressao-3d/*" element={<Impressao3D {...erpProps} />} />
-                {ehMaster(user) && <Route path="modulos" element={<ModulosVendidos />} />}
+                <Route path="impressao-3d/*" element={<><ConfirmarEmailMaster user={user} /><Impressao3D {...erpProps} /></>} />
+                {ehMaster(user) && <Route path="modulos" element={<><ConfirmarEmailMaster user={user} /><ModulosVendidos /></>} />}
 
                 {/* Rota de Fallback para módulos ausentes */}
                 <Route path="*" element={
