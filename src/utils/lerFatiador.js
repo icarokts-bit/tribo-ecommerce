@@ -49,35 +49,46 @@ export function interpretarSliceInfo(xml) {
     return { segundos, filamentos: Object.values(porFilamento).filter(v => v > 0), estimado: false, mesas: mesas.length };
 }
 
-// Extrai um único arquivo de um zip sem carregar o resto na memória
-async function extrairDoZip(file, nome) {
+// Lista os arquivos de um zip; cada um só é lido quando aberto
+async function listarZip(file) {
     const base = Math.max(0, file.size - 66000);
     const fim = new DataView(await file.slice(base).arrayBuffer());
     let e = fim.byteLength - 22;
     while (e >= 0 && fim.getUint32(e, true) !== 0x06054b50) e--;
-    if (e < 0) return null;
+    if (e < 0) return [];
     const tam = fim.getUint32(e + 12, true), ini = fim.getUint32(e + 16, true);
     const dir = new DataView(await file.slice(ini, ini + tam).arrayBuffer());
+    const arquivos = [];
     for (let p = 0; p + 46 <= dir.byteLength && dir.getUint32(p, true) === 0x02014b50;) {
         const nLen = dir.getUint16(p + 28, true);
-        const atual = new TextDecoder().decode(new Uint8Array(dir.buffer, p + 46, nLen));
-        if (atual === nome) {
-            const metodo = dir.getUint16(p + 10, true), comp = dir.getUint32(p + 20, true), local = dir.getUint32(p + 42, true);
-            const cab = new DataView(await file.slice(local, local + 30).arrayBuffer());
-            const dados = local + 30 + cab.getUint16(26, true) + cab.getUint16(28, true);
-            const blob = file.slice(dados, dados + comp);
-            return metodo === 0 ? blob.text() : new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
-        }
+        const metodo = dir.getUint16(p + 10, true), comp = dir.getUint32(p + 20, true), local = dir.getUint32(p + 42, true);
+        arquivos.push({
+            nome: new TextDecoder().decode(new Uint8Array(dir.buffer, p + 46, nLen)),
+            abrir: async () => {
+                const cab = new DataView(await file.slice(local, local + 30).arrayBuffer());
+                const dados = local + 30 + cab.getUint16(26, true) + cab.getUint16(28, true);
+                const fluxo = file.slice(dados, dados + comp).stream();
+                return metodo === 0 ? fluxo : fluxo.pipeThrough(new DecompressionStream('deflate-raw'));
+            },
+        });
         p += 46 + nLen + dir.getUint16(p + 30, true) + dir.getUint16(p + 32, true);
     }
-    return null;
+    return arquivos;
+}
+
+/** G-code de cada mesa do arquivo, para leitura aos poucos */
+export async function fluxosGcode(file) {
+    if (!file.name.toLowerCase().endsWith('.3mf')) return [file.stream()];
+    const mesas = (await listarZip(file)).filter(a => /^Metadata\/plate_\d+\.gcode$/.test(a.nome));
+    return Promise.all(mesas.map(a => a.abrir()));
 }
 
 export async function lerArquivoFatiador(file) {
     const nome = file.name.toLowerCase();
     let r;
     if (nome.endsWith('.3mf')) {
-        const xml = await extrairDoZip(file, 'Metadata/slice_info.config');
+        const info = (await listarZip(file)).find(a => a.nome === 'Metadata/slice_info.config');
+        const xml = info && await new Response(await info.abrir()).text();
         r = xml && interpretarSliceInfo(xml);
         if (!r || (!r.segundos && !r.filamentos.length)) throw new Error('Este .3mf é só o projeto, sem o fatiamento. Fatie a peça e exporte o arquivo fatiado (.gcode ou .gcode.3mf).');
     } else if (nome.endsWith('.gcode') || nome.endsWith('.gco') || nome.endsWith('.g')) {

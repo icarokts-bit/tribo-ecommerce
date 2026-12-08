@@ -60,7 +60,11 @@ function Ver({ orc, pecas, loja, onStatus }) {
 
     const folha = (
         <Folha loja={loja} numero={orc.numero} cliente={orc.cliente} observacoes={orc.observacoes} total={orc.total}
-            linhas={orc.itens.map(i => ({ ...i, foto: pecas.find(p => p.id === i.id)?.foto }))}
+            linhas={orc.itens.map(i => {
+                const p = pecas.find(x => x.id === i.id);
+                // Se a peça mudou de tamanho depois, o desenho novo não vale para este orçamento
+                return { ...i, foto: p?.foto, desenho: i.tamanho && p?.tamanho === i.tamanho ? p.desenho : '' };
+            })}
             emissao={dataBr(orc.emissao)} validade={dataBr(orc.validoAte)} />
     );
 

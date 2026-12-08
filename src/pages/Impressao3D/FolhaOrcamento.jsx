@@ -61,6 +61,7 @@ export default function FolhaOrcamento({ loja, numero, cliente, linhas, total, e
                                 </div>
                                 <strong className="text-base font-black tabular-nums shrink-0">{formatMoney(l.total)}</strong>
                             </div>
+                            {l.tamanho && <Dado rotulo="Tamanho">{l.tamanho}</Dado>}
                             {l.composicao.length > 0 && (
                                 <div>
                                     {l.qtd > 1 && <span className="block text-xs font-bold text-slate-600 mb-1">Em cada peça</span>}
@@ -69,6 +70,7 @@ export default function FolhaOrcamento({ loja, numero, cliente, linhas, total, e
                                     </div>
                                 </div>
                             )}
+                            {l.desenho && <img src={l.desenho} alt={`Desenho com as medidas: ${l.tamanho}`} className="w-72 max-w-full" />}
                         </div>
                     </div>
                 ))}

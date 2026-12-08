@@ -21,6 +21,7 @@ export default function Orcamento({ pecas, insumos, loja, pecaInicial, editar, o
     const [cliente, setCliente] = useState(editar?.cliente || '');
     const [dias, setDias] = useState(editar ? editar.dias : '7');
     const [detalhar, setDetalhar] = useState(editar ? editar.detalhar : true);
+    const [medidas, setMedidas] = useState(editar?.medidas ?? true);
     const [observacoes, setObservacoes] = useState(editar?.observacoes || '');
     const [salvando, setSalvando] = useState(false);
     const [erro, setErro] = useState('');
@@ -36,17 +37,17 @@ export default function Orcamento({ pecas, insumos, loja, pecaInicial, editar, o
         const preco = Math.round(num(x.preco) * 100) / 100;
         if (!p && !x.salvo) return [];
         const composicao = p ? composicaoPeca(p, insumos) : x.salvo.composicao;
-        return [{ id: x.id, nome: p?.nome || x.salvo.nome, foto: p?.foto, qtd, preco, total: qtd * preco, composicao: detalhar ? composicao : [] }];
+        return [{ id: x.id, nome: p?.nome || x.salvo.nome, foto: p?.foto, desenho: medidas ? p?.desenho || '' : '', tamanho: medidas ? (p ? p.tamanho : x.salvo.tamanho) || '' : '', qtd, preco, total: qtd * preco, composicao: detalhar ? composicao : [] }];
     });
     const pronto = linhas.length > 0 && linhas.every(l => l.total > 0);
-    const dados = { cliente: cliente.trim(), observacoes, dias, detalhar, emissao: dataLocal(), validoAte: validoAte(num(dias)), total: linhas.reduce((s, l) => s + l.total, 0) };
+    const dados = { cliente: cliente.trim(), observacoes, dias, detalhar, medidas, emissao: dataLocal(), validoAte: validoAte(num(dias)), total: linhas.reduce((s, l) => s + l.total, 0) };
 
     const salvar = async (imprimir) => {
         setSalvando(true);
         setErro('');
         try {
-            // A foto fica só na peça, para o histórico não pesar
-            await onSalvar({ ...dados, itens: linhas.map(({ id, nome, qtd, preco, total, composicao }) => ({ id, nome, qtd, preco, total, composicao })) }, imprimir);
+            // Foto e desenho ficam só na peça, para o histórico não pesar
+            await onSalvar({ ...dados, itens: linhas.map(({ id, nome, tamanho, qtd, preco, total, composicao }) => ({ id, nome, tamanho, qtd, preco, total, composicao })) }, imprimir);
         } catch (err) {
             setErro(err.message);
             setSalvando(false);
@@ -113,6 +114,11 @@ export default function Orcamento({ pecas, insumos, loja, pecaInicial, editar, o
                         <input type="checkbox" checked={detalhar} onChange={e => setDetalhar(e.target.checked)} className="w-4 h-4 accent-teal-700" />
                         Mostrar tempo, material e componentes, sem os valores
                     </label>
+                    <label className="flex items-center gap-2 text-sm font-bold text-slate-700 cursor-pointer">
+                        <input type="checkbox" checked={medidas} onChange={e => setMedidas(e.target.checked)} className="w-4 h-4 accent-teal-700" />
+                        Mostrar o desenho com as medidas
+                    </label>
+                    {medidas && linhas.some(l => !l.desenho) && <p className="text-xs text-slate-600">Sem desenho: {linhas.filter(l => !l.desenho).map(l => l.nome).join(', ')}. Para incluir, edite a peça na Calculadora e suba o arquivo do fatiador de novo.</p>}
                     <Campo label="Observações" dica="Prazo, forma de pagamento, frete, cores.">
                         <textarea rows={3} value={observacoes} onChange={e => setObservacoes(e.target.value)} className={inputCls} />
                     </Campo>

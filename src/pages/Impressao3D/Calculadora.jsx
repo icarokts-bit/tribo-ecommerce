@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../../components/Icon';
 import { formatMoney } from '../../utils/finance';
 import { num, calcularPeca, precoSugerido, canalComFrete, margemDaPeca, resultadoVenda, PECA_VAZIA } from '../../utils/custos3d';
 import { lerArquivoFatiador } from '../../utils/lerFatiador';
+import { lerPecas, desenharPeca, tamanhoPeca } from '../../utils/desenhoPeca';
 import { reduzirFoto } from '../../utils/foto';
 import { Campo, Numero, Bloco, Foto, inputCls, btnPrimario, btnSecundario } from './ui';
 
@@ -28,6 +29,11 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
     const [aviso, setAviso] = useState(null);
     const [salvando, setSalvando] = useState(false);
     const [erroFoto, setErroFoto] = useState('');
+    const [modelos, setModelos] = useState(null); // peças lidas do arquivo, para escolher e girar o desenho
+    const [vista, setVista] = useState({ peca: 0, giro: 0 });
+    const [desenhando, setDesenhando] = useState(false);
+    const [avisoDesenho, setAvisoDesenho] = useState('');
+    const leitura = useRef(0);
 
     const set = (campo) => (valor) => setForm(f => ({ ...f, [campo]: valor }));
     const setLinha = (lista, i, dados) => setForm(f => ({ ...f, [lista]: f[lista].map((x, n) => (n === i ? { ...x, ...dados } : x)) }));
@@ -46,6 +52,36 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
     const sugerido = sugerir(canal);
     const preco = num(form.precoVenda) || sugerido || 0;
     const venda = resultadoVenda(preco, calc.total, canalComFrete(canal, form), config);
+
+    const mostrarDesenho = (lista, nova) => {
+        const p = lista[nova.peca];
+        const desenho = desenharPeca(p, nova.giro);
+        setVista(nova);
+        setForm(f => ({ ...f, desenho, tamanho: tamanhoPeca(p, nova.giro) }));
+    };
+
+    const lerDesenho = async (file) => {
+        const vez = ++leitura.current;
+        setModelos(null);
+        setAvisoDesenho('');
+        setDesenhando(true);
+        setForm(f => ({ ...f, desenho: '', tamanho: '' }));
+        try {
+            const lista = await lerPecas(file);
+            if (vez !== leitura.current) return; // outro arquivo foi escolhido
+            if (!lista.length) throw new Error('sem movimentos reconhecidos');
+            mostrarDesenho(lista, { peca: 0, giro: 0 });
+            setModelos(lista);
+        } catch (err) {
+            if (vez !== leitura.current) return;
+            console.error(err);
+            setAvisoDesenho('Não foi possível desenhar a peça com este arquivo. O cálculo do custo não muda.');
+        } finally {
+            if (vez === leitura.current) setDesenhando(false);
+        }
+    };
+
+    const removerDesenho = () => { setModelos(null); setAvisoDesenho(''); setForm(f => ({ ...f, desenho: '', tamanho: '' })); };
 
     const lerArquivo = async (e) => {
         const file = e.target.files[0];
@@ -67,6 +103,7 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
             if (!r.filamentos.length) partes.push('O arquivo não traz o peso: preencha abaixo.');
             partes.push('Confira quantas peças saem nessa impressão.');
             setAviso({ texto: partes.join(' ') });
+            lerDesenho(file);
         } catch (err) {
             setAviso({ erro: true, texto: err.message });
         }
@@ -145,6 +182,32 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
                             {erroFoto && <p role="alert" className="text-xs font-bold text-red-700">{erroFoto}</p>}
                         </div>
                     </div>
+                    {(form.desenho || desenhando || avisoDesenho) && (
+                        <div className="flex flex-wrap items-center gap-4">
+                            {form.desenho && <img src={form.desenho} alt={`Desenho da peça com as medidas: ${form.tamanho}`} className="w-52 rounded-xl border border-slate-200" />}
+                            <div className="flex-1 min-w-48 space-y-2">
+                                {desenhando && <p role="status" className="text-sm font-bold text-slate-600">Desenhando a peça...</p>}
+                                {form.desenho && (
+                                    <>
+                                        <p className="text-sm font-black text-slate-900">{form.tamanho}</p>
+                                        {modelos?.length > 1 && (
+                                            <Campo label="Peça do desenho">
+                                                <select value={vista.peca} onChange={e => mostrarDesenho(modelos, { peca: Number(e.target.value), giro: 0 })} className={inputCls}>
+                                                    {modelos.map((m, i) => <option key={i} value={i}>{m.mesa ? 'Tudo que está na mesa' : `Peça ${i + 1}`}: {tamanhoPeca(m)}</option>)}
+                                                </select>
+                                            </Campo>
+                                        )}
+                                        <div className="flex gap-4">
+                                            {modelos && <button type="button" onClick={() => mostrarDesenho(modelos, { ...vista, giro: (vista.giro + 1) % 4 })} className="text-sm font-black text-teal-700 cursor-pointer">Girar</button>}
+                                            <button type="button" onClick={removerDesenho} className="text-sm font-bold text-slate-500 hover:text-red-600 cursor-pointer">Remover desenho</button>
+                                        </div>
+                                        <p className="text-xs text-slate-500">Aparece no orçamento para o cliente saber o tamanho.</p>
+                                    </>
+                                )}
+                                {avisoDesenho && <p role="status" className="text-xs font-bold text-amber-800">{avisoDesenho}</p>}
+                            </div>
+                        </div>
+                    )}
                     <div className="grid grid-cols-3 sm:grid-cols-5 gap-3">
                         <Campo label="Impressora" className="col-span-3 sm:col-span-2">
                             <select value={form.impressoraId} onChange={e => set('impressoraId')(e.target.value)} className={inputCls}>
@@ -265,8 +328,8 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
 
                 {aviso?.erro && avisoEl}
                 <div className="flex gap-3">
-                    <button type="submit" disabled={!pronto || !preco || salvando} className={`${btnPrimario} flex-1`}>{salvando ? 'Salvando...' : 'Salvar peça'}</button>
-                    <button type="submit" value="orcamento" disabled={!pronto || !preco || salvando} className={`${btnSecundario} disabled:opacity-50 disabled:cursor-not-allowed`}>Salvar e fazer orçamento</button>
+                    <button type="submit" disabled={!pronto || !preco || salvando || desenhando} className={`${btnPrimario} flex-1`}>{salvando ? 'Salvando...' : 'Salvar peça'}</button>
+                    <button type="submit" value="orcamento" disabled={!pronto || !preco || salvando || desenhando} className={`${btnSecundario} disabled:opacity-50 disabled:cursor-not-allowed`}>Salvar e fazer orçamento</button>
                 </div>
             </div>
         </form>
