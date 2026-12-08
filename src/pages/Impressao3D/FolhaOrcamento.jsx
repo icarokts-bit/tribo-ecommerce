@@ -1,5 +1,6 @@
 import React from 'react';
 import { formatMoney } from '../../utils/finance';
+import { numeroOrcamento } from '../../utils/orcamento';
 
 const luminancia = (hex) => [1, 3, 5]
     .map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
@@ -26,7 +27,7 @@ const Dado = ({ rotulo, children, className = '' }) => (
 );
 
 // O que o cliente recebe: nunca mostrar custo, margem ou taxa aqui
-export default function FolhaOrcamento({ loja, cliente, linhas, total, emissao, validade, observacoes }) {
+export default function FolhaOrcamento({ loja, numero, cliente, linhas, total, emissao, validade, observacoes }) {
     const { cor, suave, sobreCor, texto } = paleta(loja.corPrincipal);
     const contato = [telefone(loja.whatsapp || loja.telefone), loja.mostrarEndereco !== false && loja.endereco].filter(Boolean);
     const unidades = linhas.reduce((s, l) => s + l.qtd, 0);
@@ -36,7 +37,7 @@ export default function FolhaOrcamento({ loja, cliente, linhas, total, emissao, 
             <div className="flex items-center gap-5">
                 {loja.logoUrl && <img src={loja.logoUrl} alt={`Logo ${loja.nomeLoja}`} className="w-24 h-24 sm:w-32 sm:h-32 print:w-32 print:h-32 rounded-2xl object-contain shrink-0" />}
                 <div className="min-w-0">
-                    <span className="block text-2xl font-black" style={{ color: texto }}>Orçamento</span>
+                    <span className="block text-2xl font-black" style={{ color: texto }}>Orçamento{numero && ` ${numeroOrcamento(numero)}`}</span>
                     <strong className="block text-base break-words">{loja.nomeLoja}</strong>
                     {contato.map(c => <span key={c} className="block text-slate-600 break-words">{c}</span>)}
                 </div>
@@ -64,7 +65,7 @@ export default function FolhaOrcamento({ loja, cliente, linhas, total, emissao, 
                                 <div>
                                     {l.qtd > 1 && <span className="block text-xs font-bold text-slate-600 mb-1">Em cada peça</span>}
                                     <div className="flex flex-wrap gap-x-6 gap-y-2">
-                                        {l.composicao.map(([rotulo, valor]) => <Dado key={rotulo} rotulo={rotulo}>{valor}</Dado>)}
+                                        {l.composicao.map(c => <Dado key={c.rotulo} rotulo={c.rotulo}>{c.texto}</Dado>)}
                                     </div>
                                 </div>
                             )}

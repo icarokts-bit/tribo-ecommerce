@@ -9,6 +9,7 @@ const BENEFICIOS = [
     'Soma filamento, energia, desgaste da máquina, mão de obra, embalagem e falhas',
     'Mostra o preço para cada canal de venda, já com taxas e imposto',
     'Imprime orçamento com a foto das peças e o logo da loja, sem mostrar o custo',
+    'Numera e guarda os orçamentos e avisa quais venceram',
     'Mostra quais peças ficaram abaixo da margem quando o filamento sobe',
 ];
 

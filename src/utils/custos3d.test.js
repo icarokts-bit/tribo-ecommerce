@@ -64,7 +64,7 @@ test('tempo de impressão por peça', () => {
 
 test('composição do orçamento traz quantidades por peça e nenhum valor', () => {
     const p = { ...peca, materiais: [{ insumoId: 'pla', gramas: '25,5' }, { insumoId: 'apagado', gramas: 1 }, { insumoId: 'pla', gramas: '' }], outrosCustos: '9,99' };
-    assert.deepEqual(composicaoPeca(p, insumos), [['Tempo de impressão', '5h'], ['Material', 'PLA (12,8 g), Filamento (0,5 g)'], ['Componentes', 'Caixa (1)']]);
+    assert.deepEqual(composicaoPeca(p, insumos).map(x => [x.rotulo, x.texto]), [['Tempo de impressão', '5h'], ['Material', 'PLA (12,8 g), Filamento (0,5 g)'], ['Componentes', 'Caixa (1)']]);
     assert.deepEqual(composicaoPeca(PECA_VAZIA, insumos), []);
 });
 

@@ -37,7 +37,7 @@ export default function Pecas({ pecas, impressoras, insumos, config, onExcluir }
             <div className="p-4 border-b border-slate-200 flex flex-wrap gap-3 items-center justify-between">
                 <div className="w-full sm:w-72"><input aria-label="Buscar peça" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar peça" className={inputCls} /></div>
                 <div className="flex gap-3">
-                    <Link to="/admin/impressao-3d/orcamento" className={btnSecundario}>Fazer orçamento</Link>
+                    <Link to="/admin/impressao-3d/novo-orcamento" className={btnSecundario}>Fazer orçamento</Link>
                     <Link to="/admin/impressao-3d/calculadora" className={btnPrimario}>Nova peça</Link>
                 </div>
             </div>
@@ -80,7 +80,7 @@ export default function Pecas({ pecas, impressoras, insumos, config, onExcluir }
                                         <td className="p-3">{formatMoney(porHora)}</td>
                                     </>
                                 )}
-                                <td className="p-3 whitespace-nowrap"><Link to={`/admin/impressao-3d/orcamento?peca=${p.id}`} aria-label={`Orçamento de ${p.nome}`} title="Fazer orçamento" className="inline-block align-middle p-2 text-slate-400 hover:text-teal-700"><Icon name="printer" size={16} /></Link><button type="button" aria-label={`Excluir ${p.nome}`} onClick={() => onExcluir(p)} className="align-middle p-2 text-slate-400 hover:text-red-600 cursor-pointer"><Icon name="trash" size={16} /></button></td>
+                                <td className="p-3 whitespace-nowrap"><Link to={`/admin/impressao-3d/novo-orcamento?peca=${p.id}`} aria-label={`Orçamento de ${p.nome}`} title="Fazer orçamento" className="inline-block align-middle p-2 text-slate-400 hover:text-teal-700"><Icon name="printer" size={16} /></Link><button type="button" aria-label={`Excluir ${p.nome}`} onClick={() => onExcluir(p)} className="align-middle p-2 text-slate-400 hover:text-red-600 cursor-pointer"><Icon name="trash" size={16} /></button></td>
                             </tr>
                         ))}
                     </tbody>

@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from 'react';
-import { Routes, Route, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Routes, Route, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../firebase';
 import useModulo from '../../hooks/useModulo';
+import { numeroOrcamento } from '../../utils/orcamento';
 import { CONFIG_PADRAO, canalComFrete, gerarFicha } from '../../utils/custos3d';
 import Calculadora from './Calculadora';
 import Pecas from './Pecas';
 import Impressoras from './Impressoras';
 import Orcamento from './Orcamento';
+import Orcamentos from './Orcamentos';
 import Apresentacao from './Apresentacao';
 
 const Carregando = () => <p className="p-8 text-sm font-bold text-slate-500">Carregando...</p>;
@@ -58,6 +60,8 @@ function Modulo({ donoUid }) {
     const base = `artifacts/tribo-burger-financeiro/users/${donoUid}`;
     const navigate = useNavigate();
     const [params] = useSearchParams();
+    const editar = useLocation().state?.orcamento;
+    const consultaOrcamentos = useCallback(() => db.collection(`${base}/modulo_custos3d`).where('tipo', '==', 'orcamento'), [base]);
     const [docs, setDocs] = useState(null);
     const [insumos, setInsumos] = useState(null);
     const [categorias, setCategorias] = useState([]);
@@ -68,7 +72,7 @@ function Modulo({ donoUid }) {
     useEffect(() => {
         const falhou = (err) => { console.error(err); setErro('Não foi possível carregar os dados. Recarregue a página.'); };
         const lista = (s) => s.docs.map(d => ({ ...d.data(), id: d.id }));
-        const u1 = db.collection(`${base}/modulo_custos3d`).onSnapshot(s => setDocs(lista(s)), falhou);
+        const u1 = db.collection(`${base}/modulo_custos3d`).where('tipo', 'in', ['impressora', 'peca', 'config']).onSnapshot(s => setDocs(lista(s)), falhou);
         const u2 = db.collection(`${base}/estoque`).onSnapshot(s => setInsumos(lista(s).map(normalizarInsumo)), falhou);
         db.doc(`${base}/delivery/catalog_state`).get().then(d => setCategorias(d.data()?.categories || [])).catch(console.error);
         db.collection(`${base}/settings`).get().then(s => setLoja(perfilDaLoja(lista(s)))).catch(console.error);
@@ -105,8 +109,24 @@ function Modulo({ donoUid }) {
         });
         batch.set(db.doc(`${base}/ecommerce_products/${id}`), ficha, { merge: true });
         await batch.commit().catch(err => { throw explicar(err); });
-        navigate(`/admin/impressao-3d/${destino === 'orcamento' ? `orcamento?peca=${id}` : 'pecas'}`);
+        navigate(`/admin/impressao-3d/${destino === 'orcamento' ? `novo-orcamento?peca=${id}` : 'pecas'}`);
     };
+
+    // O contador e o orçamento são gravados juntos: dois usuários ao mesmo tempo não repetem número
+    const salvarOrcamento = async (dados, imprimir) => {
+        const id = editar?.id || crypto.randomUUID();
+        const contador = db.doc(`${base}/modulo_custos3d/contador_orcamento`);
+        await db.runTransaction(async (t) => {
+            const numero = editar?.numero || ((await t.get(contador)).data()?.ultimo || 0) + 1;
+            if (!editar) t.set(contador, { tipo: 'contador', ultimo: numero });
+            t.set(db.doc(`${base}/modulo_custos3d/${id}`), { ...dados, id, numero, tipo: 'orcamento', status: 'aberto', updatedAt: new Date().toISOString() });
+        }).catch(err => { throw explicar(err); });
+        navigate(`/admin/impressao-3d/orcamentos${imprimir ? `?ver=${id}` : ''}`, { replace: true, state: imprimir ? { imprimir } : null });
+    };
+
+    const mudarStatus = (orc, status) => db.doc(`${base}/modulo_custos3d/${orc.id}`)
+        .update({ status, updatedAt: new Date().toISOString() })
+        .catch(err => alert(explicar(err).message));
 
     const excluir = async (pergunta, caminhos) => {
         if (!window.confirm(pergunta)) return;
@@ -131,9 +151,15 @@ function Modulo({ donoUid }) {
                         onExcluir={p => excluir(`Excluir "${p.nome}" e a ficha dela em Custos de Produtos? O produto no site não é apagado.`, [`modulo_custos3d/${p.id}`, `ecommerce_products/${p.id}`])} />
                 </Pagina>
             } />
-            <Route path="orcamento" element={
-                <Pagina titulo="Orçamento">
-                    <Orcamento key={pecaId || 'novo'} pecas={pecas} insumos={insumos} loja={loja} pecaInicial={pecaId} />
+            <Route path="novo-orcamento" element={
+                <Pagina titulo={editar ? 'Editar orçamento' : 'Novo orçamento'}>
+                    <Orcamento key={editar?.id || pecaId || 'novo'} pecas={pecas} insumos={insumos} loja={loja} pecaInicial={pecaId} editar={editar} onSalvar={salvarOrcamento} />
+                </Pagina>
+            } />
+            <Route path="orcamentos" element={
+                <Pagina titulo="Orçamentos">
+                    <Orcamentos consulta={consultaOrcamentos} verId={params.get('ver')} pecas={pecas} loja={loja} onStatus={mudarStatus}
+                        onExcluir={o => excluir(`Excluir o orçamento ${numeroOrcamento(o.numero)}? Esse número não será usado de novo.`, [`modulo_custos3d/${o.id}`])} />
                 </Pagina>
             } />
             <Route path="impressoras" element={

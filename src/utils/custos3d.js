@@ -70,10 +70,10 @@ export function composicaoPeca(peca, insumos) {
         return `${insumo?.nome || padrao} (${n}${un.startsWith('un') ? '' : ` ${un}`})`;
     };
     return [
-        ['Tempo de impressão', formatarTempo(horasPorPeca(peca))],
-        ['Material', (peca.materiais || []).filter(m => num(m.gramas) > 0).map(m => descrever(m.insumoId, num(m.gramas) / porMesa, 'Filamento', 'g')).join(', ')],
-        ['Componentes', (peca.extras || []).filter(x => x.insumoId && num(x.qtd) > 0).map(x => descrever(x.insumoId, num(x.qtd), 'Componente', 'un')).join(', ')],
-    ].filter(([, texto]) => texto);
+        { rotulo: 'Tempo de impressão', texto: formatarTempo(horasPorPeca(peca)) },
+        { rotulo: 'Material', texto: (peca.materiais || []).filter(m => num(m.gramas) > 0).map(m => descrever(m.insumoId, num(m.gramas) / porMesa, 'Filamento', 'g')).join(', ') },
+        { rotulo: 'Componentes', texto: (peca.extras || []).filter(x => x.insumoId && num(x.qtd) > 0).map(x => descrever(x.insumoId, num(x.qtd), 'Componente', 'un')).join(', ') },
+    ].filter(x => x.texto);
 }
 
 /** Custo de UMA peça. Tempo, material e preparo são informados por mesa e divididos. */

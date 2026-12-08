@@ -1,41 +1,29 @@
-import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../../components/Icon';
 import { formatMoney } from '../../utils/finance';
 import { num, composicaoPeca } from '../../utils/custos3d';
+import { dataBr, dataLocal, numeroOrcamento, validoAte } from '../../utils/orcamento';
 import Folha from './FolhaOrcamento';
-import { Campo, Numero, Bloco, Foto, inputCls, btnPrimario } from './ui';
+import { Campo, Numero, Bloco, Foto, inputCls, btnPrimario, btnSecundario } from './ui';
 
-// Margem zero na página esconde o endereço do site que o navegador imprime no rodapé.
-// O respiro de cada folha vem do thead e do tfoot, que se repetem a cada página.
-const CSS_IMPRESSAO = `
-.folha-impressao { display: none; }
-@media print {
-    @page { size: A4; margin: 0; }
-    html { font-size: 15px; }
-    body > :not(.folha-impressao) { display: none !important; }
-    .folha-impressao { display: block; }
-}`;
-
-const novoItem = (p) => ({ id: p.id, qtd: '1', preco: num(p.precoSalvo).toFixed(2).replace('.', ',') });
+const precoTexto = (v) => num(v).toFixed(2).replace('.', ',');
+const novoItem = (p) => ({ id: p.id, qtd: '1', preco: precoTexto(p.precoSalvo) });
+// "salvo" mantém no orçamento a peça que foi excluída depois
+const itemSalvo = (i) => ({ id: i.id, qtd: String(i.qtd), preco: precoTexto(i.preco), salvo: i });
 
 const btnQtd = 'w-9 h-9 shrink-0 rounded-lg border border-slate-300 font-black text-slate-700 hover:bg-slate-50 disabled:text-slate-300 cursor-pointer disabled:cursor-default';
 
-export default function Orcamento({ pecas, insumos, loja, pecaInicial }) {
-    const [itens, setItens] = useState(() => pecas.filter(p => p.id === pecaInicial).map(novoItem));
+// Com "editar", regrava o mesmo número com data de hoje e nova validade
+export default function Orcamento({ pecas, insumos, loja, pecaInicial, editar, onSalvar }) {
+    const [itens, setItens] = useState(() => (editar ? editar.itens.map(itemSalvo) : pecas.filter(p => p.id === pecaInicial).map(novoItem)));
     const [busca, setBusca] = useState('');
-    const [cliente, setCliente] = useState('');
-    const [dias, setDias] = useState('7');
-    const [detalhar, setDetalhar] = useState(true);
-    const [observacoes, setObservacoes] = useState('');
-
-    // O título da página vira o nome do arquivo ao salvar em PDF
-    useEffect(() => {
-        const anterior = document.title;
-        document.title = `Orçamento ${cliente.trim()}`.trim();
-        return () => { document.title = anterior; };
-    }, [cliente]);
+    const [cliente, setCliente] = useState(editar?.cliente || '');
+    const [dias, setDias] = useState(editar ? editar.dias : '7');
+    const [detalhar, setDetalhar] = useState(editar ? editar.detalhar : true);
+    const [observacoes, setObservacoes] = useState(editar?.observacoes || '');
+    const [salvando, setSalvando] = useState(false);
+    const [erro, setErro] = useState('');
 
     const alternar = (p) => setItens(l => (l.some(x => x.id === p.id) ? l.filter(x => x.id !== p.id) : [...l, novoItem(p)]));
     const setItem = (id, dados) => setItens(l => l.map(x => (x.id === id ? { ...x, ...dados } : x)));
@@ -46,19 +34,26 @@ export default function Orcamento({ pecas, insumos, loja, pecaInicial }) {
         const p = pecas.find(y => y.id === x.id);
         const qtd = Math.floor(num(x.qtd));
         const preco = Math.round(num(x.preco) * 100) / 100;
-        return p ? [{ ...x, nome: p.nome, foto: p.foto, qtd, preco, total: qtd * preco, composicao: detalhar ? composicaoPeca(p, insumos) : [] }] : [];
+        if (!p && !x.salvo) return [];
+        const composicao = p ? composicaoPeca(p, insumos) : x.salvo.composicao;
+        return [{ id: x.id, nome: p?.nome || x.salvo.nome, foto: p?.foto, qtd, preco, total: qtd * preco, composicao: detalhar ? composicao : [] }];
     });
     const pronto = linhas.length > 0 && linhas.every(l => l.total > 0);
-    const hoje = new Date();
-    const fim = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + Math.floor(num(dias)));
-    const folha = (
-        <Folha loja={loja} cliente={cliente} linhas={linhas} observacoes={observacoes}
-            total={linhas.reduce((s, l) => s + l.total, 0)}
-            emissao={hoje.toLocaleDateString('pt-BR')}
-            validade={num(dias) >= 1 && !Number.isNaN(fim.getTime()) ? fim.toLocaleDateString('pt-BR') : ''} />
-    );
+    const dados = { cliente: cliente.trim(), observacoes, dias, detalhar, emissao: dataLocal(), validoAte: validoAte(num(dias)), total: linhas.reduce((s, l) => s + l.total, 0) };
 
-    if (!pecas.length) {
+    const salvar = async (imprimir) => {
+        setSalvando(true);
+        setErro('');
+        try {
+            // A foto fica só na peça, para o histórico não pesar
+            await onSalvar({ ...dados, itens: linhas.map(({ id, nome, qtd, preco, total, composicao }) => ({ id, nome, qtd, preco, total, composicao })) }, imprimir);
+        } catch (err) {
+            setErro(err.message);
+            setSalvando(false);
+        }
+    };
+
+    if (!pecas.length && !editar) {
         return (
             <Bloco titulo="Nenhuma peça salva">
                 <p className="text-sm text-slate-600">Calcule e salve uma peça para colocar no orçamento.</p>
@@ -125,23 +120,18 @@ export default function Orcamento({ pecas, insumos, loja, pecaInicial }) {
             </div>
 
             <div className="space-y-4 min-w-0 xl:sticky xl:top-0">
-                <button type="button" disabled={!pronto} onClick={() => window.print()} className={`${btnPrimario} w-full`}><Icon name="printer" size={16} />Imprimir ou salvar em PDF</button>
+                {editar && <p className="text-sm font-bold text-slate-700">Editando o orçamento {numeroOrcamento(editar.numero)}. Ao salvar, a data passa a ser hoje e ele volta para Em aberto.</p>}
+                <div className="flex flex-wrap gap-3">
+                    <button type="button" disabled={!pronto || salvando} onClick={() => salvar(true)} className={`${btnPrimario} flex-1`}><Icon name="printer" size={16} />{salvando ? 'Salvando...' : 'Salvar e imprimir'}</button>
+                    <button type="button" disabled={!pronto || salvando} onClick={() => salvar(false)} className={`${btnSecundario} disabled:opacity-50 disabled:cursor-not-allowed`}>Só salvar</button>
+                </div>
+                {erro && <p role="alert" className="text-xs font-bold text-red-700">{erro}</p>}
                 {linhas.length > 0 && !pronto && <p className="text-xs font-bold text-amber-800">Preencha quantidade e valor de todas as peças.</p>}
                 {!loja.logoUrl && <p className="text-xs text-slate-600">Sem logo no orçamento. <Link to="/admin/ajustes" className="font-black text-teal-700">Colocar o logo da loja</Link></p>}
                 {linhas.length > 0
-                    ? <section aria-label="Prévia do orçamento" className="bg-white shadow-lg p-5 md:p-10">{folha}</section>
+                    ? <section aria-label="Prévia do orçamento" className="bg-white shadow-lg p-5 md:p-10"><Folha loja={loja} numero={editar?.numero} linhas={linhas} {...dados} emissao={dataBr(dados.emissao)} validade={dataBr(dados.validoAte)} /></section>
                     : <p className="rounded-2xl border-2 border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">Escolha uma peça para ver o orçamento.</p>}
             </div>
-
-            {createPortal(
-                <div className="folha-impressao">
-                    <style>{CSS_IMPRESSAO}</style>
-                    <table className="w-full table-fixed">
-                        <thead><tr><td className="h-[12mm]" /></tr></thead>
-                        <tbody><tr><td className="px-[14mm]">{folha}</td></tr></tbody>
-                        <tfoot><tr><td className="h-[12mm]" /></tr></tfoot>
-                    </table>
-                </div>, document.body)}
         </div>
     );
 }
