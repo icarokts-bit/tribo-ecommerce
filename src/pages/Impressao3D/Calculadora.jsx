@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../../components/Icon';
 import { formatMoney } from '../../utils/finance';
-import { num, calcularPeca, precoParaMargem, resultadoVenda, PECA_VAZIA } from '../../utils/custos3d';
+import { num, calcularPeca, precoSugerido, canalComFrete, margemDaPeca, resultadoVenda, PECA_VAZIA } from '../../utils/custos3d';
 import { lerArquivoFatiador } from '../../utils/lerFatiador';
 import { Campo, Numero, Bloco, inputCls, btnPrimario, btnSecundario } from './ui';
 
@@ -39,9 +39,11 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
     const calc = calcularPeca(form, { impressora, insumos, config });
     const pronto = calc.pendencias.length === 0;
     const canal = config.canais.find(c => c.id === form.canalId) || config.canais[0];
-    const sugerido = precoParaMargem(calc.total, canal, config);
-    const preco = num(form.precoVenda) || (sugerido ? Number(sugerido.toFixed(2)) : 0);
-    const venda = resultadoVenda(preco, calc.total, canal, config);
+    const margem = margemDaPeca(form, config);
+    const sugerir = (c) => precoSugerido(calc.total, canalComFrete(c, form), config, margem);
+    const sugerido = sugerir(canal);
+    const preco = num(form.precoVenda) || sugerido || 0;
+    const venda = resultadoVenda(preco, calc.total, canalComFrete(canal, form), config);
 
     const lerArquivo = async (e) => {
         const file = e.target.files[0];
@@ -167,6 +169,10 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
                             <button type="button" aria-label="Remover componente" onClick={() => delLinha('extras', i)} className="p-2 text-slate-400 hover:text-red-600 cursor-pointer"><Icon name="trash" size={16} /></button>
                         </div>
                     ))}
+                    <div className="grid grid-cols-2 gap-3">
+                        <Campo label="Outros custos por peça (R$)" dica="O que não está no Estoque."><Numero value={form.outrosCustos} onChange={set('outrosCustos')} /></Campo>
+                        <Campo label="Frete pago por você (R$)" dica="Por venda. Vazio se o cliente paga."><Numero value={form.frete} onChange={set('frete')} /></Campo>
+                    </div>
                 </Bloco>
             </div>
 
@@ -198,10 +204,16 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
 
                 {pronto && (
                     <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-                        <h2 className="text-sm font-black text-slate-900">Preço para {String(num(config.margemPerc)).replace('.', ',')}% de lucro</h2>
+                        <label className="block">
+                            <span className="flex items-baseline justify-between text-sm font-black text-slate-900">
+                                Lucro que você quer <span className="text-lg tabular-nums">{String(margem).replace('.', ',')}%</span>
+                            </span>
+                            <input type="range" min="0" max={Math.max(80, margem)} value={margem} className="w-full mt-2 accent-teal-700 cursor-pointer"
+                                onChange={e => setForm(f => ({ ...f, margemPerc: Number(e.target.value), precoVenda: '' }))} />
+                        </label>
                         <div className="space-y-2">
                             {config.canais.map(c => {
-                                const sug = precoParaMargem(calc.total, c, config);
+                                const sug = sugerir(c);
                                 const ativo = c.id === canal?.id;
                                 return (
                                     <button key={c.id} type="button" aria-pressed={ativo} onClick={() => setForm(f => ({ ...f, canalId: c.id, precoVenda: '' }))}
@@ -215,7 +227,7 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
                                 );
                             })}
                         </div>
-                        {!sugerido && <p className="text-xs font-bold text-amber-800">Lucro, taxa e imposto somam 100% ou mais do preço. Reduza o lucro desejado em Impressoras e custos.</p>}
+                        {!sugerido && <p className="text-xs font-bold text-amber-800">Lucro, taxa e imposto somam 100% ou mais do preço. Reduza o lucro.</p>}
                         <Campo label={`Preço que vou cobrar (${canal?.nome})`} dica="Deixe vazio para usar o preço sugerido.">
                             <Numero value={form.precoVenda} onChange={set('precoVenda')} placeholder={preco ? preco.toFixed(2).replace('.', ',') : ''} />
                         </Campo>

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../../components/Icon';
 import { formatMoney } from '../../utils/finance';
-import { num, calcularPeca, resultadoVenda } from '../../utils/custos3d';
+import { calcularPeca, canalComFrete, margemDaPeca, resultadoVenda } from '../../utils/custos3d';
 import { inputCls, btnPrimario } from './ui';
 
 // O custo é recalculado com os preços atuais: se o filamento subir, a margem cai aqui.
@@ -24,11 +24,11 @@ export default function Pecas({ pecas, impressoras, insumos, config, onExcluir }
         .map(p => {
             const canal = config.canais.find(c => c.id === p.canalId) || config.canais[0];
             const calc = calcularPeca(p, { impressora: impressoras.find(i => i.id === p.impressoraId), insumos, config });
-            const venda = resultadoVenda(p.precoSalvo, calc.total, canal, config);
+            const venda = resultadoVenda(p.precoSalvo, calc.total, canalComFrete(canal, p), config);
             return {
                 p, canal, calc, venda,
                 porHora: calc.horas > 0 ? venda.lucro / calc.horas : 0,
-                abaixo: venda.margem < num(config.margemPerc) - 0.5, // tolera arredondamento de centavos
+                abaixo: venda.margem < margemDaPeca(p, config) - 0.5, // tolera arredondamento de centavos
             };
         });
 

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../firebase';
 import useModulo from '../../hooks/useModulo';
-import { CONFIG_PADRAO, gerarFicha } from '../../utils/custos3d';
+import { CONFIG_PADRAO, canalComFrete, gerarFicha } from '../../utils/custos3d';
 import Calculadora from './Calculadora';
 import Pecas from './Pecas';
 import Impressoras from './Impressoras';
@@ -83,7 +83,7 @@ function Modulo({ donoUid }) {
     // Salva a peça e a ficha correspondente, que o Catálogo usa em "Importar de uma Ficha Técnica"
     const salvarPeca = async (form, { calc, canal, preco, impressora }) => {
         const id = form.id || crypto.randomUUID();
-        const ficha = gerarFicha(id, form, calc, { impressora, insumos, config, canal, preco });
+        const ficha = gerarFicha(id, form, calc, { impressora, insumos, config, canal: canalComFrete(canal, form), preco });
         // Dimensões preenchidas depois em Custos de Produtos não são sobrescritas
         if (form.id) ['comprimento', 'largura', 'altura'].forEach(k => delete ficha[k]);
         const batch = db.batch();

@@ -88,6 +88,10 @@ export default function Impressoras({ impressoras, config, onSalvarImpressora, o
                         <Campo label="Imposto sobre venda (%)"><Numero value={cfg.impostoPerc} onChange={set('impostoPerc')} /></Campo>
                         <Campo label="Lucro desejado (%)" dica="Do preço, já sem custos e taxas"><Numero value={cfg.margemPerc} onChange={set('margemPerc')} /></Campo>
                     </div>
+                    <label className="flex items-center gap-2 text-sm font-bold text-slate-700 cursor-pointer">
+                        <input type="checkbox" checked={!!cfg.final99} onChange={e => set('final99')(e.target.checked)} className="w-4 h-4 accent-teal-700" />
+                        Arredondar o preço sugerido para cima, terminando em ,99
+                    </label>
                     <div className="space-y-2 max-w-2xl">
                         <div className={`${GRADE_CANAL} text-xs font-bold text-slate-600`}><span>Canal de venda</span><span>Taxa %</span><span>Fixa R$</span><span /></div>
                         {cfg.canais.map((c, i) => (

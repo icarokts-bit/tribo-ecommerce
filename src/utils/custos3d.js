@@ -16,6 +16,7 @@ export const CONFIG_PADRAO = {
     taxaFalhaPerc: 5,
     impostoPerc: 0,
     margemPerc: 40,
+    final99: true, // preço sugerido sobe até terminar em ,99
     canais: [
         { id: 'loja', nome: 'Loja própria', taxaPerc: 5, taxaFixa: 0 },
         { id: 'marketplace', nome: 'Marketplace', taxaPerc: 18, taxaFixa: 3 },
@@ -29,6 +30,9 @@ export const PECA_VAZIA = {
     extras: [],                                // por peça
     preparoMin: '',                            // por mesa
     acabamentoMin: '',                         // por peça
+    outrosCustos: '',                          // R$ por peça, fora do estoque
+    frete: '',                                 // R$ por venda, pago pela loja
+    margemPerc: '',                            // vazio = lucro desejado da configuração
     canalId: 'loja', precoVenda: '',
 };
 
@@ -61,7 +65,7 @@ export function calcularPeca(peca, { impressora, insumos = [], config = CONFIG_P
     const minutosManuais = num(peca.preparoMin) / porMesa + num(peca.acabamentoMin);
     const maoDeObra = (minutosManuais / 60) * num(config.custoHoraMaoDeObra);
     const extrasUsados = (peca.extras || []).filter(x => x.insumoId);
-    const extras = extrasUsados.reduce((s, x) => s + custoPorUnidade(achar(x.insumoId)) * num(x.qtd), 0);
+    const extras = extrasUsados.reduce((s, x) => s + custoPorUnidade(achar(x.insumoId)) * num(x.qtd), 0) + num(peca.outrosCustos);
 
     // O que impede confiar no resultado
     const pendencias = [];
@@ -79,10 +83,26 @@ export function calcularPeca(peca, { impressora, insumos = [], config = CONFIG_P
     };
 }
 
+export const margemDaPeca = (peca, config) => {
+    const propria = peca?.margemPerc;
+    return num(propria === '' || propria == null ? config.margemPerc : propria);
+};
+
+// O frete pago pela loja sai de cada venda, como a taxa fixa do canal
+export const canalComFrete = (canal, peca) => ({ ...canal, taxaFixa: num(canal?.taxaFixa) + num(peca?.frete) });
+
 /** Preço que deixa a margem desejada depois da taxa do canal e do imposto. null = impossível. */
 export function precoParaMargem(custo, canal, config, margemPerc = config.margemPerc) {
     const sobra = 1 - (num(canal?.taxaPerc) + num(config.impostoPerc) + num(margemPerc)) / 100;
     return sobra > 0.001 ? (custo + num(canal?.taxaFixa)) / sobra : null;
+}
+
+/** Preço sugerido em centavos, sempre para cima: nunca entrega menos que a margem pedida. */
+export function precoSugerido(custo, canal, config, margemPerc) {
+    const preco = precoParaMargem(custo, canal, config, margemPerc);
+    if (preco === null) return null;
+    const centavos = Math.ceil(preco * 100 - 1e-6);
+    return (config.final99 ? Math.ceil((centavos - 99) / 100) * 100 + 99 : centavos) / 100;
 }
 
 export function resultadoVenda(preco, custo, canal, config) {

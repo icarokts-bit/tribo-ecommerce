@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
-import { num, calcularPeca, precoParaMargem, resultadoVenda, gerarFicha, custoPorUnidade, PECA_VAZIA } from './custos3d.js';
+import { num, calcularPeca, precoParaMargem, precoSugerido, canalComFrete, margemDaPeca, resultadoVenda, gerarFicha, custoPorUnidade, PECA_VAZIA } from './custos3d.js';
 import { interpretarGcode, lerArquivoFatiador } from './lerFatiador.js';
 
 const perto = (a, b, t = 0.001) => assert.ok(Math.abs(a - b) < t, `${a} != ${b}`);
@@ -33,6 +33,27 @@ test('preço sugerido entrega a margem pedida', () => {
     const preco = precoParaMargem(24.1, canal, config);
     perto(preco, 70.25); perto(resultadoVenda(preco, 24.1, canal, config).margem, 40);
     assert.equal(precoParaMargem(24.1, canal, config, 80), null);
+});
+
+test('exemplo conferido com outra calculadora: custo 26,44, venda 47,99, lucro 14,42', () => {
+    const cfg = { tarifaKwh: 1.43, custoHoraMaoDeObra: 86, taxaFalhaPerc: 10, impostoPerc: 0, margemPerc: 30, final99: true };
+    const p = { ...PECA_VAZIA, horas: 3, materiais: [{ insumoId: 'f', gramas: 50 }], acabamentoMin: 10, outrosCustos: '2,85' };
+    const c = calcularPeca(p, { impressora: { precoCompra: 4000, vidaUtilHoras: 5000, potenciaWatts: 120 }, insumos: [{ id: 'f', unidade: 'g', custoUnitario: 110 }], config: cfg });
+    const etsy = { taxaPerc: 9.5, taxaFixa: 2.57 };
+    perto(c.total, 26.44, 0.005);
+    assert.equal(precoSugerido(c.total, etsy, cfg), 47.99);
+    perto(resultadoVenda(47.99, c.total, etsy, cfg).lucro, 14.42, 0.005);
+});
+
+test('preço final ,99, frete e margem da peça', () => {
+    const livre = { impostoPerc: 0, margemPerc: 0 };
+    const com99 = { ...livre, final99: true };
+    assert.deepEqual([0.5, 10, 10.99, 11].map(v => precoSugerido(v, {}, com99)), [0.99, 10.99, 10.99, 11.99]);
+    assert.deepEqual([10, 10.001].map(v => precoSugerido(v, {}, livre)), [10, 10.01]);
+    assert.equal(precoSugerido(10, {}, com99, 100), null);
+    assert.equal(canalComFrete({ id: 'a', taxaFixa: '4' }, { frete: '12,50' }).taxaFixa, 16.5);
+    assert.equal(canalComFrete({ taxaFixa: 4 }, {}).taxaFixa, 4);
+    assert.deepEqual([{}, { margemPerc: '' }, { margemPerc: 0 }, { margemPerc: 25 }].map(p => margemDaPeca(p, config)), [40, 40, 0, 25]);
 });
 
 test('ficha bate com a conta da tela Custos de Produtos', () => {
