@@ -5,6 +5,11 @@ import Icon from '../../components/Icon';
 
 const IMAGEM_PADRAO_PROJETOS = "https://images.unsplash.com/photo-1631541909061-71e349d1f203?auto=format&fit=crop&w=600&q=80";
 
+// Endereços usados pelo próprio sistema
+const LINKS_RESERVADOS = ['login', 'admin', 'assets', 'api'];
+
+const limparLink = (texto) => texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '');
+
 export default function GestaoDelivery({ user, permissoes, donoUid: propDonoUid }) {
     const donoUid = propDonoUid || permissoes?.donoUid || user?.uid;
 
@@ -12,17 +17,18 @@ export default function GestaoDelivery({ user, permissoes, donoUid: propDonoUid 
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [mensagemSucesso, setMensagemSucesso] = useState('');
+    const [linkSalvo, setLinkSalvo] = useState(null); // null = os ajustes não foram carregados
 
     // Estado completo das configurações da Loja / Site
     const [lojaInfo, setLojaInfo] = useState({
-        nomeLoja: 'Aluá 3D',
+        nomeLoja: '',
         corPrincipal: '#3B82F6',
         templateSelecionado: 'vibrante',
         whatsapp: '',
         telefone: '',
         endereco: '',
         mostrarEndereco: true,
-        linkPersonalizado: 'alua3d',
+        linkPersonalizado: '',
         dominioProprio: '',
         logoUrl: '',
         bannerUrl: '',
@@ -52,6 +58,7 @@ export default function GestaoDelivery({ user, permissoes, donoUid: propDonoUid 
 
                 if (snap.exists) {
                     const dados = snap.data();
+                    setLinkSalvo(dados.linkPersonalizado || '');
                     setLojaInfo(prev => ({
                         ...prev,
                         ...dados,
@@ -66,8 +73,10 @@ export default function GestaoDelivery({ user, permissoes, donoUid: propDonoUid 
                 } else {
                     // Fallback caso esteja salvo noutro documento dentro de settings
                     const colSnap = await db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/settings`).get();
-                    if (!colSnap.empty) {
-                        const dados = colSnap.docs[0].data();
+                    const docs = colSnap.docs.map(d => d.data());
+                    const dados = docs.find(d => d.linkPersonalizado) || docs.find(d => d.nomeLoja);
+                    setLinkSalvo(dados?.linkPersonalizado || '');
+                    if (dados) {
                         setLojaInfo(prev => ({
                             ...prev,
                             ...dados,
@@ -142,12 +151,26 @@ export default function GestaoDelivery({ user, permissoes, donoUid: propDonoUid 
     const handleSalvarAjustes = async (e) => {
         if (e) e.preventDefault();
         if (!donoUid) return alert("Erro: Usuário não identificado.");
+        if (linkSalvo === null) return alert('Os ajustes da loja não foram carregados. Recarregue a página antes de salvar.');
+
+        const link = (lojaInfo.linkPersonalizado || '').toLowerCase().trim();
+        if (link && !(lojaInfo.nomeLoja || '').trim()) return alert('Preencha o nome da loja.');
+        if (!link && linkSalvo && !window.confirm('Sem o link, o site da loja sai do ar. Salvar mesmo assim?')) return;
 
         setSaving(true);
         try {
+            if (link && link !== linkSalvo) {
+                const iguais = await db.collectionGroup('settings').where('linkPersonalizado', '==', link).get();
+                if (LINKS_RESERVADOS.includes(link) || iguais.docs.some(d => !d.ref.path.includes(`/users/${donoUid}/`))) {
+                    setSaving(false);
+                    return alert(`O link "${link}" já está em uso. Escolha outro.`);
+                }
+            }
+
             const payload = {
                 ...lojaInfo,
-                linkPersonalizado: (lojaInfo.linkPersonalizado || '').toLowerCase().trim(),
+                // Sem link o campo é apagado: até vazio ele deixaria o documento público
+                linkPersonalizado: link || firebase.firestore.FieldValue.delete(),
                 telefone: lojaInfo.whatsapp, // Garante compatibilidade com os dois nomes de campo
                 totemUrl: lojaInfo.bannerSecundarioUrl || lojaInfo.totemUrl || IMAGEM_PADRAO_PROJETOS,
                 updatedAt: new Date().toISOString()
@@ -165,6 +188,7 @@ export default function GestaoDelivery({ user, permissoes, donoUid: propDonoUid 
                     .map(d => d.ref.update({ linkPersonalizado: firebase.firestore.FieldValue.delete() }))
             );
 
+            setLinkSalvo(link);
             setMensagemSucesso('Configurações salvas e publicadas no site com sucesso!');
             setTimeout(() => setMensagemSucesso(''), 4000);
         } catch (error) {
@@ -384,9 +408,9 @@ export default function GestaoDelivery({ user, permissoes, donoUid: propDonoUid 
                                             <input
                                                 type="text"
                                                 value={lojaInfo.linkPersonalizado}
-                                                onChange={e => setLojaInfo({ ...lojaInfo, linkPersonalizado: e.target.value })}
+                                                onChange={e => setLojaInfo({ ...lojaInfo, linkPersonalizado: limparLink(e.target.value) })}
                                                 className="flex-1 p-3 font-black text-xs text-slate-800 outline-none"
-                                                placeholder="alua3d"
+                                                placeholder="nomedaloja"
                                             />
                                         </div>
                                     </div>
