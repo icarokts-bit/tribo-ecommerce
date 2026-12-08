@@ -26,6 +26,16 @@ const normalizarInsumo = (i) => {
     };
 };
 
+// Perfil salvo em Ajustes (settings/loja). Contas antigas têm nome e logo em outro documento.
+const perfilDaLoja = (docs) => {
+    const ordem = [...docs].sort((a, b) => (b.id === 'loja') - (a.id === 'loja'));
+    const campo = (k) => ordem.find(d => d[k])?.[k] || '';
+    return {
+        ...Object.fromEntries(['nomeLoja', 'logoUrl', 'corPrincipal', 'whatsapp', 'telefone', 'endereco'].map(k => [k, campo(k)])),
+        mostrarEndereco: ordem.find(d => 'mostrarEndereco' in d)?.mostrarEndereco,
+    };
+};
+
 // Ao reabrir, mostra o preço que foi salvo em vez de trocar pelo sugerido do dia
 const paraEditar = (peca) => peca && { ...peca, precoVenda: String(peca.precoSalvo ?? '').replace('.', ',') };
 
@@ -61,7 +71,7 @@ function Modulo({ donoUid }) {
         const u1 = db.collection(`${base}/modulo_custos3d`).onSnapshot(s => setDocs(lista(s)), falhou);
         const u2 = db.collection(`${base}/estoque`).onSnapshot(s => setInsumos(lista(s).map(normalizarInsumo)), falhou);
         db.doc(`${base}/delivery/catalog_state`).get().then(d => setCategorias(d.data()?.categories || [])).catch(console.error);
-        db.doc(`${base}/settings/loja`).get().then(d => setLoja(d.data() || {})).catch(console.error);
+        db.collection(`${base}/settings`).get().then(s => setLoja(perfilDaLoja(lista(s)))).catch(console.error);
         db.doc(`${base}/settings/cost_rates`).get().then(d => setTaxas(d.data() || {})).catch(() => setTaxas({}));
         return () => { u1(); u2(); };
     }, [base]);
