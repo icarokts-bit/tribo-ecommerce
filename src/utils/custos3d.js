@@ -24,7 +24,7 @@ export const CONFIG_PADRAO = {
 };
 
 export const PECA_VAZIA = {
-    nome: '', categoria: '', impressoraId: '',
+    nome: '', foto: '', categoria: '', impressoraId: '',
     horas: '', minutos: '', pecasPorMesa: 1,
     materiais: [{ insumoId: '', gramas: '' }], // total da mesa
     extras: [],                                // por peça

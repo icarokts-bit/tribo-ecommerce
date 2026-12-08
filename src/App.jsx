@@ -97,6 +97,7 @@ export const modulosSaaS = [
     // Impressão 3D (módulo vendido à parte: liberação em modulos_loja, ver hooks/useModulo)
     { id: '3d_calculadora', label: 'Calculadora de Custo', icon: 'calculator', group: 'Impressão 3D', path: '/admin/impressao-3d/calculadora', planos: ['completo', 'trial', 'master'] },
     { id: '3d_pecas', label: 'Peças e Margens', icon: 'box', group: 'Impressão 3D', path: '/admin/impressao-3d/pecas', planos: ['completo', 'trial', 'master'] },
+    { id: '3d_orcamento', label: 'Orçamento', icon: 'file-text', group: 'Impressão 3D', path: '/admin/impressao-3d/orcamento', planos: ['completo', 'trial', 'master'] },
     { id: '3d_impressoras', label: 'Impressoras e Custos', icon: 'printer', group: 'Impressão 3D', path: '/admin/impressao-3d/impressoras', planos: ['completo', 'trial', 'master'] },
 
     // Configurações

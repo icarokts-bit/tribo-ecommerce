@@ -6,6 +6,7 @@ import { CONFIG_PADRAO, canalComFrete, gerarFicha } from '../../utils/custos3d';
 import Calculadora from './Calculadora';
 import Pecas from './Pecas';
 import Impressoras from './Impressoras';
+import Orcamento from './Orcamento';
 import Apresentacao from './Apresentacao';
 
 const Carregando = () => <p className="p-8 text-sm font-bold text-slate-500">Carregando...</p>;
@@ -51,6 +52,7 @@ function Modulo({ donoUid }) {
     const [insumos, setInsumos] = useState(null);
     const [categorias, setCategorias] = useState([]);
     const [taxas, setTaxas] = useState(null); // tarifas já usadas em Custos de Produtos
+    const [loja, setLoja] = useState({}); // nome, logo e contato do orçamento
     const [erro, setErro] = useState('');
 
     useEffect(() => {
@@ -59,6 +61,7 @@ function Modulo({ donoUid }) {
         const u1 = db.collection(`${base}/modulo_custos3d`).onSnapshot(s => setDocs(lista(s)), falhou);
         const u2 = db.collection(`${base}/estoque`).onSnapshot(s => setInsumos(lista(s).map(normalizarInsumo)), falhou);
         db.doc(`${base}/delivery/catalog_state`).get().then(d => setCategorias(d.data()?.categories || [])).catch(console.error);
+        db.doc(`${base}/settings/loja`).get().then(d => setLoja(d.data() || {})).catch(console.error);
         db.doc(`${base}/settings/cost_rates`).get().then(d => setTaxas(d.data() || {})).catch(() => setTaxas({}));
         return () => { u1(); u2(); };
     }, [base]);
@@ -81,7 +84,7 @@ function Modulo({ donoUid }) {
         .catch(err => { throw explicar(err); });
 
     // Salva a peça e a ficha correspondente, que o Catálogo usa em "Importar de uma Ficha Técnica"
-    const salvarPeca = async (form, { calc, canal, preco, impressora }) => {
+    const salvarPeca = async (form, { calc, canal, preco, impressora, destino }) => {
         const id = form.id || crypto.randomUUID();
         const ficha = gerarFicha(id, form, calc, { impressora, insumos, config, canal: canalComFrete(canal, form), preco });
         // Dimensões preenchidas depois em Custos de Produtos não são sobrescritas
@@ -92,7 +95,7 @@ function Modulo({ donoUid }) {
         });
         batch.set(db.doc(`${base}/ecommerce_products/${id}`), ficha, { merge: true });
         await batch.commit().catch(err => { throw explicar(err); });
-        navigate('/admin/impressao-3d/pecas');
+        navigate(`/admin/impressao-3d/${destino === 'orcamento' ? `orcamento?peca=${id}` : 'pecas'}`);
     };
 
     const excluir = async (pergunta, caminhos) => {
@@ -116,6 +119,11 @@ function Modulo({ donoUid }) {
                 <Pagina titulo="Peças e margens">
                     <Pecas pecas={pecas} {...comuns}
                         onExcluir={p => excluir(`Excluir "${p.nome}" e a ficha dela em Custos de Produtos? O produto no site não é apagado.`, [`modulo_custos3d/${p.id}`, `ecommerce_products/${p.id}`])} />
+                </Pagina>
+            } />
+            <Route path="orcamento" element={
+                <Pagina titulo="Orçamento">
+                    <Orcamento key={pecaId || 'novo'} pecas={pecas} loja={loja} pecaInicial={pecaId} />
                 </Pagina>
             } />
             <Route path="impressoras" element={

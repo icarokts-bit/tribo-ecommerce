@@ -4,7 +4,8 @@ import Icon from '../../components/Icon';
 import { formatMoney } from '../../utils/finance';
 import { num, calcularPeca, precoSugerido, canalComFrete, margemDaPeca, resultadoVenda, PECA_VAZIA } from '../../utils/custos3d';
 import { lerArquivoFatiador } from '../../utils/lerFatiador';
-import { Campo, Numero, Bloco, inputCls, btnPrimario, btnSecundario } from './ui';
+import { reduzirFoto } from '../../utils/foto';
+import { Campo, Numero, Bloco, Foto, inputCls, btnPrimario, btnSecundario } from './ui';
 
 const PARTES = [
     ['material', 'Material', '#0f766e'],
@@ -26,6 +27,7 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
     }));
     const [aviso, setAviso] = useState(null);
     const [salvando, setSalvando] = useState(false);
+    const [erroFoto, setErroFoto] = useState('');
 
     const set = (campo) => (valor) => setForm(f => ({ ...f, [campo]: valor }));
     const setLinha = (lista, i, dados) => setForm(f => ({ ...f, [lista]: f[lista].map((x, n) => (n === i ? { ...x, ...dados } : x)) }));
@@ -70,12 +72,21 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
         }
     };
 
+    const escolherFoto = async (e) => {
+        const file = e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        setErroFoto('');
+        try { set('foto')(await reduzirFoto(file)); } catch (err) { setErroFoto(err.message); }
+    };
+
     const salvar = async (e) => {
         e.preventDefault();
+        const destino = e.nativeEvent.submitter?.value || 'pecas';
         setSalvando(true);
         setAviso(null);
         try {
-            await onSalvar(form, { calc, canal, preco, impressora });
+            await onSalvar(form, { calc, canal, preco, impressora, destino });
         } catch (err) {
             setAviso({ erro: true, texto: err.message });
             setSalvando(false);
@@ -121,6 +132,18 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
                                 {categorias.map(c => <option key={c.id || c.name} value={c.name}>{c.name}</option>)}
                             </select>
                         </Campo>
+                    </div>
+                    <div className="flex items-center gap-4">
+                        <Foto src={form.foto} className="w-20 h-20" />
+                        <div className="space-y-1">
+                            <label className="inline-block text-sm font-black text-teal-700 cursor-pointer rounded focus-within:outline-2 focus-within:outline-teal-700">
+                                {form.foto ? 'Trocar foto' : 'Adicionar foto da peça'}
+                                <input type="file" accept="image/*" onChange={escolherFoto} className="sr-only" />
+                            </label>
+                            {form.foto && <button type="button" onClick={() => set('foto')('')} className="ml-4 text-sm font-bold text-slate-500 hover:text-red-600 cursor-pointer">Remover</button>}
+                            <p className="text-xs text-slate-500">Aparece na lista de peças e no orçamento.</p>
+                            {erroFoto && <p role="alert" className="text-xs font-bold text-red-700">{erroFoto}</p>}
+                        </div>
                     </div>
                     <div className="grid grid-cols-3 sm:grid-cols-5 gap-3">
                         <Campo label="Impressora" className="col-span-3 sm:col-span-2">
@@ -243,7 +266,7 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
                 {aviso?.erro && avisoEl}
                 <div className="flex gap-3">
                     <button type="submit" disabled={!pronto || !preco || salvando} className={`${btnPrimario} flex-1`}>{salvando ? 'Salvando...' : 'Salvar peça'}</button>
-                    <Link to="/admin/impressao-3d/pecas" className={btnSecundario}>Ver peças</Link>
+                    <button type="submit" value="orcamento" disabled={!pronto || !preco || salvando} className={`${btnSecundario} disabled:opacity-50 disabled:cursor-not-allowed`}>Salvar e fazer orçamento</button>
                 </div>
             </div>
         </form>

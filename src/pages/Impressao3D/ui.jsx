@@ -1,4 +1,5 @@
 import React from 'react';
+import Icon from '../../components/Icon';
 
 export const inputCls = 'w-full p-2.5 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-800 outline-none focus:border-teal-600';
 export const btnPrimario = 'bg-teal-700 hover:bg-teal-800 disabled:bg-slate-300 text-white px-5 py-2.5 rounded-xl font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed';
@@ -17,6 +18,14 @@ export function Campo({ label, dica, children, className = '' }) {
 export function Numero({ value, onChange, ...props }) {
     const texto = typeof value === 'number' ? String(value).replace('.', ',') : (value ?? '');
     return <input type="text" inputMode="decimal" value={texto} onChange={e => onChange(e.target.value.replace(/[^\d.,]/g, ''))} className={inputCls} {...props} />;
+}
+
+export function Foto({ src, className = 'w-12 h-12' }) {
+    return (
+        <span className={`${className} shrink-0 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center text-slate-400`}>
+            {src ? <img src={src} alt="" className="w-full h-full object-cover" /> : <Icon name="image" size={18} />}
+        </span>
+    );
 }
 
 export function Bloco({ titulo, acao, children }) {

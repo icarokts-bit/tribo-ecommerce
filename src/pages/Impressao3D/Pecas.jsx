@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import Icon from '../../components/Icon';
 import { formatMoney } from '../../utils/finance';
 import { calcularPeca, canalComFrete, margemDaPeca, resultadoVenda } from '../../utils/custos3d';
-import { inputCls, btnPrimario } from './ui';
+import { Foto, inputCls, btnPrimario, btnSecundario } from './ui';
 
 // O custo é recalculado com os preços atuais: se o filamento subir, a margem cai aqui.
 export default function Pecas({ pecas, impressoras, insumos, config, onExcluir }) {
@@ -36,7 +36,10 @@ export default function Pecas({ pecas, impressoras, insumos, config, onExcluir }
         <div className="bg-white rounded-2xl border border-slate-200">
             <div className="p-4 border-b border-slate-200 flex flex-wrap gap-3 items-center justify-between">
                 <div className="w-full sm:w-72"><input aria-label="Buscar peça" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar peça" className={inputCls} /></div>
-                <Link to="/admin/impressao-3d/calculadora" className={btnPrimario}>Nova peça</Link>
+                <div className="flex gap-3">
+                    <Link to="/admin/impressao-3d/orcamento" className={btnSecundario}>Fazer orçamento</Link>
+                    <Link to="/admin/impressao-3d/calculadora" className={btnPrimario}>Nova peça</Link>
+                </div>
             </div>
             <div className="overflow-x-auto">
                 <table className="w-full text-sm min-w-[760px]">
@@ -55,8 +58,13 @@ export default function Pecas({ pecas, impressoras, insumos, config, onExcluir }
                         {linhas.map(({ p, canal, calc, venda, porHora, abaixo }) => (
                             <tr key={p.id}>
                                 <td className="p-3 text-left">
-                                    <Link to={`/admin/impressao-3d/calculadora?peca=${p.id}`} className="font-bold text-slate-900 hover:text-teal-700">{p.nome}</Link>
-                                    <span className="block text-xs text-slate-500">{canal?.nome}</span>
+                                    <div className="flex items-center gap-3">
+                                        <Foto src={p.foto} />
+                                        <div>
+                                            <Link to={`/admin/impressao-3d/calculadora?peca=${p.id}`} className="font-bold text-slate-900 hover:text-teal-700">{p.nome}</Link>
+                                            <span className="block text-xs text-slate-500">{canal?.nome}</span>
+                                        </div>
+                                    </div>
                                 </td>
                                 {calc.pendencias.length ? (
                                     <td colSpan={5} className="p-3 text-left text-xs font-bold text-amber-800">{calc.pendencias.join('. ')}</td>
@@ -72,7 +80,7 @@ export default function Pecas({ pecas, impressoras, insumos, config, onExcluir }
                                         <td className="p-3">{formatMoney(porHora)}</td>
                                     </>
                                 )}
-                                <td className="p-3"><button type="button" aria-label={`Excluir ${p.nome}`} onClick={() => onExcluir(p)} className="p-2 text-slate-400 hover:text-red-600 cursor-pointer"><Icon name="trash" size={16} /></button></td>
+                                <td className="p-3 whitespace-nowrap"><Link to={`/admin/impressao-3d/orcamento?peca=${p.id}`} aria-label={`Orçamento de ${p.nome}`} title="Fazer orçamento" className="inline-block align-middle p-2 text-slate-400 hover:text-teal-700"><Icon name="printer" size={16} /></Link><button type="button" aria-label={`Excluir ${p.nome}`} onClick={() => onExcluir(p)} className="align-middle p-2 text-slate-400 hover:text-red-600 cursor-pointer"><Icon name="trash" size={16} /></button></td>
                             </tr>
                         ))}
                     </tbody>
