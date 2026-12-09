@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Icon from '../../components/Icon';
 import { p, formatMoney } from '../../utils/finance';
 import { db } from '../../firebase';
+import PuxarPedidos from '../../components/PuxarPedidos';
 
 const DailyInput = React.memo(({ dateStr, field, initialValue, activeUid, className, placeholder }) => {
     const [val, setVal] = useState(initialValue || '');
@@ -51,24 +52,8 @@ function Vendas({ donoUid, stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNe
     // NOVO: Estado para controlar se lança no "A Receber"
     const [lancaAReceber, setLancaAReceber] = useState(true);
 
-    const [funcionarios, setFuncionarios] = useState([]);
-
-    // ESTADOS DO ACERTO DE MOTOQUEIRO AUTOMÁTICO
-    const [isAcertoModalOpen, setIsAcertoModalOpen] = useState(false);
-    const [acertoDate, setAcertoDate] = useState('');
-    const [acertoMotoqueiro, setAcertoMotoqueiro] = useState('');
-    
-    const [carregandoAcerto, setCarregandoAcerto] = useState(false);
-    const [acertoResultados, setAcertoResultados] = useState([]);
-
-    useEffect(() => {
-        if (!donoUid) return;
-        const unsub = db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/funcionarios`)
-            .onSnapshot(snap => {
-                setFuncionarios(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-            });
-        return () => unsub();
-    }, [donoUid]);
+    // Dia cujos pedidos estão sendo levados para o caixa
+    const [puxarDia, setPuxarDia] = useState(null);
 
     const scrollTable = (direction) => {
         if (tableScrollRef.current) {
@@ -154,102 +139,6 @@ function Vendas({ donoUid, stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNe
         
         await db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/settings`).doc('paymentMethods').set({ methods: newMethods }, { merge: true });
     };
-
-    // ==========================================
-    // FUNÇÕES DO ACERTO AUTOMÁTICO
-    // ==========================================
-    const openAcertoModal = (dateStr) => {
-        setAcertoDate(dateStr);
-        setAcertoMotoqueiro('');
-        setAcertoResultados([]);
-        setIsAcertoModalOpen(true);
-    };
-
-    const buscarPedidosMotoqueiro = async () => {
-        if (!acertoMotoqueiro) return alert("Selecione um motoqueiro primeiro.");
-        setCarregandoAcerto(true);
-        setAcertoResultados([]);
-        
-        try {
-            const snap = await db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/delivery_orders`)
-                                 .orderBy('createdAt', 'desc')
-                                 .limit(300)
-                                 .get();
-            
-            const orders = snap.docs.map(doc => doc.data());
-            
-            const filtered = orders.filter(o => {
-                if (o.motoqueiro !== acertoMotoqueiro) return false;
-                if (!o.createdAt || !o.createdAt.startsWith(acertoDate)) return false;
-                return true;
-            });
-            
-            if (filtered.length === 0) {
-                alert(`Nenhuma entrega encontrada para ${acertoMotoqueiro} na data selecionada.`);
-                setCarregandoAcerto(false);
-                return;
-            }
-
-            const grouped = {};
-            filtered.forEach(o => {
-                const pm = o.paymentMethod || 'Não Informado';
-                if (!grouped[pm]) grouped[pm] = 0;
-                grouped[pm] += (Number(o.total) || 0);
-            });
-
-            const results = Object.keys(grouped).map(pmName => {
-                const matched = (paymentMethods || []).find(m => m.name.toLowerCase() === pmName.toLowerCase());
-                return {
-                    originalName: pmName,
-                    mappedId: matched ? matched.id : '',
-                    total: grouped[pmName]
-                };
-            });
-
-            setAcertoResultados(results);
-
-        } catch (error) {
-            console.error("Erro ao buscar pedidos:", error);
-            alert("Erro ao buscar os pedidos.");
-        }
-        setCarregandoAcerto(false);
-    };
-
-    const handleMapChange = (originalName, newMappedId) => {
-        setAcertoResultados(prev => prev.map(r => r.originalName === originalName ? { ...r, mappedId: newMappedId } : r));
-    };
-
-    const confirmAcertoAutomatico = async () => {
-        if (acertoResultados.some(r => !r.mappedId && r.total > 0)) {
-            return alert("Atenção: Você precisa selecionar em qual coluna/máquina deseja lançar cada um dos valores.");
-        }
-
-        const r = dailyRecords[acertoDate] || {};
-        let updates = {};
-        let totalSomado = 0;
-
-        acertoResultados.forEach(res => {
-            if (res.total > 0 && res.mappedId) {
-                const currentVal = p(r[res.mappedId]);
-                updates[res.mappedId] = (updates[res.mappedId] || currentVal) + res.total;
-                totalSomado += res.total;
-            }
-        });
-
-        if (totalSomado === 0) return alert("Nenhum valor novo para lançar.");
-
-        try {
-            await db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/dailyRecords`)
-                .doc(acertoDate)
-                .set(updates, { merge: true });
-
-            alert(`Acerto Automático de R$ ${formatMoney(totalSomado)} concluído e lançado no caixa do dia!`);
-            setIsAcertoModalOpen(false);
-        } catch (error) {
-            alert("Erro ao lançar acerto no caixa: " + error.message);
-        }
-    };
-
 
     const refDateStr = newDayDate || new Date().toISOString().split('T')[0];
     const [refYear, refMonth] = refDateStr.split('-').map(Number);
@@ -374,6 +263,9 @@ function Vendas({ donoUid, stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNe
                             if (!user) return alert("Usuário não autenticado.");
                             db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/dailyRecords`).doc(newDayDate).set({initialized:true},{merge:true})
                         }} className="bg-slate-900 text-emerald-400 px-3 py-1.5 rounded-lg font-black uppercase text-[10px] md:text-sm whitespace-nowrap hover:bg-black transition-colors shadow-sm">Abrir Dia</button>
+                        <button type="button" onClick={() => newDayDate && setPuxarDia(newDayDate)} className="bg-indigo-600 text-white px-3 py-1.5 rounded-lg font-black uppercase text-[10px] md:text-sm whitespace-nowrap hover:bg-indigo-700 transition-colors shadow-sm flex items-center gap-1.5" title="Lançar no caixa os pedidos da Gestão de Pedidos deste dia">
+                            <Icon name="shopping-bag" size={14} /> Puxar Pedidos
+                        </button>
                     </div>
                 </div>
             </div>
@@ -453,8 +345,8 @@ function Vendas({ donoUid, stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNe
                                                     <button disabled className="w-full py-1.5 bg-slate-50 text-slate-300 font-black uppercase text-[8px] rounded cursor-not-allowed border border-slate-100">Sem Valor</button>
                                                 )}
 
-                                                <button type="button" onClick={() => openAcertoModal(d)} className="w-full py-1.5 bg-indigo-50 hover:bg-indigo-500 text-indigo-700 hover:text-white font-black uppercase text-[8px] rounded border border-indigo-200 shadow-sm transition-colors cursor-pointer flex items-center justify-center gap-1" title="Puxar entregas e lançar acerto">
-                                                    <Icon name="motorcycle" size={10} /> Acerto Auto.
+                                                <button type="button" onClick={() => setPuxarDia(d)} className="w-full py-1.5 bg-indigo-50 hover:bg-indigo-500 text-indigo-700 hover:text-white font-black uppercase text-[8px] rounded border border-indigo-200 shadow-sm transition-colors cursor-pointer flex items-center justify-center gap-1" title="Lançar no caixa os pedidos da Gestão de Pedidos deste dia">
+                                                    <Icon name="shopping-bag" size={10} /> Puxar Pedidos
                                                 </button>
                                             </div>
                                         </td>
@@ -490,84 +382,7 @@ function Vendas({ donoUid, stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNe
 
             <div ref={bottomRef} className="pt-2" />
 
-            {/* MODAL: ACERTO AUTOMÁTICO DE MOTOQUEIRO */}
-            {isAcertoModalOpen && (
-                <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-[120] flex items-center justify-center p-4">
-                    <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl flex flex-col scale-up-center overflow-hidden border-t-4 border-indigo-500">
-                        <div className="p-5 border-b bg-slate-50 flex justify-between items-center">
-                            <h3 className="font-black text-indigo-700 uppercase tracking-widest flex items-center gap-2 text-sm">
-                                <Icon name="motorcycle" size={18} /> Acerto Automático
-                            </h3>
-                            <button onClick={() => setIsAcertoModalOpen(false)} className="text-slate-400 hover:text-red-500 transition-colors">
-                                <Icon name="x" size={24} />
-                            </button>
-                        </div>
-                        
-                        <div className="p-6 space-y-5 bg-white overflow-y-auto max-h-[75vh]">
-                            
-                            <div className="flex gap-2">
-                                <div className="flex-1">
-                                    <label className="text-[10px] font-black uppercase text-slate-500 ml-1">Quem é o Motoqueiro?</label>
-                                    <select value={acertoMotoqueiro} onChange={e => { setAcertoMotoqueiro(e.target.value); setAcertoResultados([]); }} className="w-full mt-1 p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold outline-none focus:border-indigo-500 text-sm">
-                                        <option value="">Selecione...</option>
-                                        {funcionarios.map(f => (
-                                            <option key={f.id} value={f.nome}>{f.nome} {f.cargo ? `(${f.cargo})` : ''}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                                <div className="flex items-end">
-                                    <button onClick={buscarPedidosMotoqueiro} disabled={carregandoAcerto} className="h-11 px-4 bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-black uppercase text-[10px] rounded-xl transition-colors flex items-center gap-2">
-                                        {carregandoAcerto ? <Icon name="loader" size={16} className="animate-spin" /> : <Icon name="search" size={16} />}
-                                        Buscar
-                                    </button>
-                                </div>
-                            </div>
-
-                            {acertoResultados.length > 0 && (
-                                <div className="border-t border-slate-100 pt-4 space-y-3">
-                                    <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-100 text-[10px] font-bold text-emerald-800 mb-2">
-                                        Sucesso! Encontramos os valores abaixo. Agora, indique para qual Máquina/Coluna cada valor deve ser enviado:
-                                    </div>
-                                    
-                                    {acertoResultados.map((res, index) => (
-                                        <div key={index} className="flex flex-col gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
-                                            <div className="flex justify-between items-center">
-                                                <span className="text-[11px] font-black uppercase text-slate-700 flex items-center gap-1.5">
-                                                    <Icon name="tag" size={12} className="text-slate-400"/> Vendas em: <span className="text-indigo-600">{res.originalName}</span>
-                                                </span>
-                                                <span className="font-black text-emerald-600 bg-white px-2 py-1 rounded border border-slate-200 shadow-sm">
-                                                    {formatMoney(res.total)}
-                                                </span>
-                                            </div>
-                                            
-                                            <div className="flex items-center gap-2 mt-1">
-                                                <Icon name="corner-down-right" size={14} className="text-slate-300 ml-1" />
-                                                <select 
-                                                    value={res.mappedId} 
-                                                    onChange={e => handleMapChange(res.originalName, e.target.value)} 
-                                                    className={`flex-1 p-2 bg-white border rounded-lg font-bold outline-none text-xs ${!res.mappedId ? 'border-amber-400 focus:border-amber-500' : 'border-slate-300 focus:border-indigo-500'}`}
-                                                >
-                                                    <option value="">-- Selecione a Máquina/Coluna de Destino --</option>
-                                                    {(paymentMethods || []).map(m => (
-                                                        <option key={m.id} value={m.id}>
-                                                            {m.name} {m.maquina ? `(MÁQ: ${m.maquina})` : ''}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </div>
-                                        </div>
-                                    ))}
-
-                                    <button onClick={confirmAcertoAutomatico} className="w-full py-4 bg-indigo-500 hover:bg-indigo-600 text-white font-black uppercase text-sm rounded-xl transition-all shadow-md mt-4 flex justify-center items-center gap-2">
-                                        <Icon name="check-circle" size={18} /> Confirmar e Lançar no Caixa
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            )}
-
+            {puxarDia && <PuxarPedidos donoUid={donoUid} dia={puxarDia} paymentMethods={paymentMethods} onClose={() => setPuxarDia(null)} />}
 
             {/* MODAL DE CONFIGURAÇÃO DE RECEBIMENTOS */}
             {isConfigModalOpen && (
@@ -590,7 +405,7 @@ function Vendas({ donoUid, stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNe
                                     <Icon name="info" size={14} /> Inteligência de Lançamento
                                 </h4>
                                 <p className="text-[10px] font-bold">
-                                    Configure as regras exatas. Informe a "Máquina Física" para organizar o Acerto Automático do Motoqueiro na tabela do dia.
+                                    Configure as regras exatas. Informe a "Máquina Física" para identificar cada coluna ao puxar os pedidos do dia.
                                 </p>
                             </div>
 
@@ -606,7 +421,7 @@ function Vendas({ donoUid, stats = { rb: 0, autoCardFees: 0 }, newDayDate, setNe
                                                 <Icon name="smartphone" size={10} /> Pertence a qual Máquina? (Opcional)
                                             </label>
                                             <input type="text" value={maquina} onChange={e=>setMaquina(e.target.value)} placeholder="Ex: Máquina 1 (Mercado Pago)" className="w-full mt-1 p-2.5 bg-indigo-50 border border-indigo-100 text-indigo-700 rounded-xl font-bold outline-none focus:border-indigo-500" />
-                                            <p className="text-[8px] text-slate-400 mt-1 font-bold pl-1">Escreva o mesmo nome para agrupar opções no acerto.</p>
+                                            <p className="text-[8px] text-slate-400 mt-1 font-bold pl-1">Aparece ao lado do nome da coluna quando você puxa os pedidos.</p>
                                         </div>
                                     </div>
                                     
