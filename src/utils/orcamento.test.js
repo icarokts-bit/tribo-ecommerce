@@ -22,6 +22,6 @@ test('orçamento aprovado vira pedido na coluna de produção', () => {
     const p = pedidoDoOrcamento(orc, 12, 'x', new Date(2026, 11, 9));
     assert.deepEqual([p.orderNumber, p.status, p.tipoRegistro, p.customerName, p.total, p.notes, p.resumoItens],
         ['0012', 'producao', 'pedido', 'Ana', 59.8, 'Orçamento 3D 0007. Cor azul', '2x Gengar, 1x Gato']);
-    assert.deepEqual(p.items[0], { id: 'o1-0', name: 'Gengar', nome: 'Gengar', qtd: 2, quantity: 2, price: 23.9, preco: 23.9, tamanho: '8 x 10 x 9 cm' });
+    assert.deepEqual(p.items[0], { id: 'o1-0', pecaId: 'p1', name: 'Gengar', nome: 'Gengar', qtd: 2, quantity: 2, price: 23.9, preco: 23.9, tamanho: '8 x 10 x 9 cm' });
     assert.equal(pedidoDoOrcamento({ ...orc, cliente: '', observacoes: '' }, 3, 'y').notes, 'Orçamento 3D 0007');
 });

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { db } from '../../firebase';
 import Icon from '../../components/Icon';
+import ItensDoPedido from '../../components/ItensDoPedido';
 
 const COLUNAS = [
     {
@@ -36,6 +37,7 @@ const COLUNAS = [
 export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
     const [pedidos, setPedidos] = useState([]);
     const [catalogoProdutos, setCatalogoProdutos] = useState([]);
+    const [pecas3d, setPecas3d] = useState([]); // peças do módulo Impressão 3D, com foto e desenho
     const [listaClientes, setListaClientes] = useState([]);
     const [loading, setLoading] = useState(true);
 
@@ -114,6 +116,10 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
             }
         };
         carregarAuxiliares();
+        // Só existe para quem tem o módulo 3D; sem ele a lista fica vazia
+        db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/modulo_custos3d`).where('tipo', '==', 'peca').get()
+            .then(s => setPecas3d(s.docs.map(d => ({ ...d.data(), id: d.id }))))
+            .catch(() => setPecas3d([]));
 
         const unsub = db.collection(`artifacts/tribo-burger-financeiro/users/${donoUid}/orders`)
             .onSnapshot(async (snapOrders) => {
@@ -1268,8 +1274,8 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
             {/* MODAL DE DETALHES RÁPIDOS + RASTREIO + MARCAR COMO ENTREGUE */}
             {pedidoSelecionado && (
                 <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                    <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden">
-                        <div className="bg-slate-900 text-white p-5 flex justify-between items-center">
+                    <div className="bg-white w-full max-w-2xl max-h-full rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+                        <div className="bg-slate-900 text-white p-5 flex justify-between items-center shrink-0">
                             <div>
                                 <h3 className="font-black text-lg uppercase">
                                     {ehOrcamento(pedidoSelecionado) ? 'Orçamento' : 'Pedido'} #{pedidoSelecionado.orderNumber || pedidoSelecionado.codigo}
@@ -1279,7 +1285,7 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
                             <button onClick={() => setPedidoSelecionado(null)} className="text-white/70 hover:text-white text-2xl">✕</button>
                         </div>
 
-                        <div className="p-6 space-y-4 text-sm">
+                        <div className="p-6 space-y-4 text-sm overflow-y-auto">
                             <div className="flex justify-between items-start">
                                 <div>
                                     <span className="text-xs font-black uppercase text-slate-400 block">Cliente / Contato</span>
@@ -1300,6 +1306,15 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
                                     {pedidoSelecionado.address || pedidoSelecionado.endereco || 'Não informado'}
                                 </p>
                             </div>
+
+                            <ItensDoPedido key={pedidoSelecionado.id} pedido={pedidoSelecionado} catalogo={catalogoProdutos} pecas={pecas3d} donoUid={donoUid} />
+
+                            {(pedidoSelecionado.observacao || pedidoSelecionado.notes) && (
+                                <div>
+                                    <span className="text-xs font-black uppercase text-slate-400 block">Observações</span>
+                                    <p className="font-bold text-slate-700 bg-amber-50 p-3 rounded-xl border border-amber-200 mt-1 whitespace-pre-line">{pedidoSelecionado.observacao || pedidoSelecionado.notes}</p>
+                                </div>
+                            )}
 
                             <div className="bg-blue-50/60 p-4 rounded-xl border border-blue-200 space-y-2">
                                 <label className="text-xs font-black uppercase text-blue-800 block">

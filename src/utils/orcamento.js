@@ -32,7 +32,7 @@ export function pedidoDoOrcamento(orc, numeroPedido, id, agora = new Date()) {
     const cliente = orc.cliente || 'Cliente';
     const obs = [`Orçamento 3D ${numeroOrcamento(orc.numero)}`, (orc.observacoes || '').trim()].filter(Boolean).join('. ');
     const items = orc.itens.map((i, n) => ({
-        id: `${orc.id}-${n}`, name: i.nome, nome: i.nome, qtd: i.qtd, quantity: i.qtd, price: i.preco, preco: i.preco,
+        id: `${orc.id}-${n}`, pecaId: i.id, name: i.nome, nome: i.nome, qtd: i.qtd, quantity: i.qtd, price: i.preco, preco: i.preco,
         ...(i.tamanho ? { tamanho: i.tamanho } : {}),
     }));
     return {
