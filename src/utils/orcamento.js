@@ -21,3 +21,28 @@ export function situacao(orc, hoje = dataLocal()) {
     if (faltam > 3) return { chave: 'aberto', texto: 'Em aberto' };
     return { chave: 'aberto', perto: true, texto: ['Vence hoje', 'Vence amanhã'][faltam] || `Vence em ${faltam} dias` };
 }
+
+/**
+ * Pedido da Gestão de Pedidos a partir de um orçamento aprovado, já na coluna de produção.
+ * Os campos repetidos com outros nomes são os que o quadro de pedidos lê.
+ */
+export function pedidoDoOrcamento(orc, numeroPedido, id, agora = new Date()) {
+    const quando = agora.toISOString();
+    const codigo = String(numeroPedido).padStart(4, '0');
+    const cliente = orc.cliente || 'Cliente';
+    const obs = [`Orçamento 3D ${numeroOrcamento(orc.numero)}`, (orc.observacoes || '').trim()].filter(Boolean).join('. ');
+    const items = orc.itens.map((i, n) => ({
+        id: `${orc.id}-${n}`, name: i.nome, nome: i.nome, qtd: i.qtd, quantity: i.qtd, price: i.preco, preco: i.preco,
+        ...(i.tamanho ? { tamanho: i.tamanho } : {}),
+    }));
+    return {
+        id, tipoRegistro: 'pedido', isQuote: false, origem: 'orcamento3d', orcamentoId: orc.id,
+        orderNumber: codigo, numeroPedido: codigo, codigo,
+        customerName: cliente, clienteNome: cliente, nomeCliente: cliente, nome: cliente,
+        items, itens: items, products: items, resumoItens: items.map(i => `${i.qtd}x ${i.name}`).join(', '),
+        subtotal: orc.total, total: orc.total, valorTotal: orc.total, totalAmount: orc.total,
+        deliveryFee: 0, discount: 0, notes: obs, observacao: obs, observacoes: obs,
+        status: 'producao', etapa: 'producao', orderStatus: 'producao',
+        createdAt: quando, updatedAt: quando, timestamp: agora.getTime(),
+    };
+}

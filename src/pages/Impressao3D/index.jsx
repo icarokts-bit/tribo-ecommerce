@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../firebase';
 import useModulo from '../../hooks/useModulo';
-import { numeroOrcamento } from '../../utils/orcamento';
+import { numeroOrcamento, pedidoDoOrcamento } from '../../utils/orcamento';
 import { CONFIG_PADRAO, canalComFrete, gerarFicha } from '../../utils/custos3d';
 import Calculadora from './Calculadora';
 import Pecas from './Pecas';
@@ -119,7 +119,9 @@ function Modulo({ donoUid }) {
         await db.runTransaction(async (t) => {
             const numero = editar?.numero || ((await t.get(contador)).data()?.ultimo || 0) + 1;
             if (!editar) t.set(contador, { tipo: 'contador', ultimo: numero });
-            t.set(db.doc(`${base}/modulo_custos3d/${id}`), { ...dados, id, numero, tipo: 'orcamento', status: 'aberto', updatedAt: new Date().toISOString() });
+            // O pedido já lançado continua ligado: aprovar de novo não cria outro
+            const lancado = editar?.pedidoId ? { pedidoId: editar.pedidoId, pedidoNumero: editar.pedidoNumero } : {};
+            t.set(db.doc(`${base}/modulo_custos3d/${id}`), { ...dados, ...lancado, id, numero, tipo: 'orcamento', status: 'aberto', updatedAt: new Date().toISOString() });
         }).catch(err => { throw explicar(err); });
         navigate(`/admin/impressao-3d/orcamentos${imprimir ? `?ver=${id}` : ''}`, { replace: true, state: imprimir ? { imprimir } : null });
     };
@@ -127,6 +129,33 @@ function Modulo({ donoUid }) {
     const mudarStatus = (orc, status) => db.doc(`${base}/modulo_custos3d/${orc.id}`)
         .update({ status, updatedAt: new Date().toISOString() })
         .catch(err => alert(explicar(err).message));
+
+    // Aprova e cria o pedido na coluna de produção da Gestão de Pedidos, com o mesmo contador
+    // de números do quadro. Tudo junto: ou fica o pedido e o orçamento aprovado, ou nada.
+    const lancarPedido = async (orc) => {
+        const orcRef = db.doc(`${base}/modulo_custos3d/${orc.id}`);
+        const contador = db.doc(`${base}/settings/order_counter`);
+        const pedidoId = crypto.randomUUID();
+        try {
+            await db.runTransaction(async (t) => {
+                const [atual, cont] = [await t.get(orcRef), await t.get(contador)];
+                const agora = new Date();
+                const quando = agora.toISOString();
+                if (!atual.exists) throw new Error('o orçamento foi excluído.');
+                if (atual.data().pedidoId) {
+                    t.update(orcRef, { status: 'aprovado', updatedAt: quando });
+                    return;
+                }
+                const numero = Number(cont.data()?.lastOrderNumber || 0) + 1;
+                const pedido = pedidoDoOrcamento(atual.data(), numero, pedidoId, agora);
+                t.set(contador, { lastOrderNumber: numero, updatedAt: quando }, { merge: true });
+                t.set(db.doc(`${base}/orders/${pedidoId}`), pedido);
+                t.update(orcRef, { status: 'aprovado', pedidoId, pedidoNumero: pedido.orderNumber, updatedAt: quando });
+            });
+        } catch (err) {
+            alert(explicar(err).message);
+        }
+    };
 
     const excluir = async (pergunta, caminhos) => {
         if (!window.confirm(pergunta)) return;
@@ -158,7 +187,7 @@ function Modulo({ donoUid }) {
             } />
             <Route path="orcamentos" element={
                 <Pagina titulo="Orçamentos">
-                    <Orcamentos consulta={consultaOrcamentos} verId={params.get('ver')} pecas={pecas} loja={loja} onStatus={mudarStatus}
+                    <Orcamentos consulta={consultaOrcamentos} verId={params.get('ver')} pecas={pecas} loja={loja} onStatus={mudarStatus} onLancar={lancarPedido}
                         onExcluir={o => excluir(`Excluir o orçamento ${numeroOrcamento(o.numero)}? Esse número não será usado de novo.`, [`modulo_custos3d/${o.id}`])} />
                 </Pagina>
             } />

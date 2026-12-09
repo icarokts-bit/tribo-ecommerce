@@ -35,7 +35,39 @@ const Situacao = ({ orc, onStatus }) => (
     </select>
 );
 
-function Ver({ orc, pecas, loja, onStatus }) {
+// Aviso de que o orçamento já virou pedido, com atalho para a Gestão de Pedidos
+const Lancado = ({ orc }) => (
+    <Link to="/admin/pedidos" className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-800 hover:underline whitespace-nowrap">
+        <Icon name="shopping-bag" size={14} />Pedido {orc.pedidoNumero}
+    </Link>
+);
+
+function PerguntaPedido({ orc, onLancar, onSoAprovar, onClose }) {
+    const [lancando, setLancando] = useState(false);
+    useEffect(() => {
+        const tecla = (e) => e.key === 'Escape' && !lancando && onClose();
+        window.addEventListener('keydown', tecla);
+        return () => window.removeEventListener('keydown', tecla);
+    }, [onClose, lancando]);
+    const lancar = async () => { setLancando(true); await onLancar(orc); onClose(); };
+    const titulo = `Orçamento ${numeroOrcamento(orc.numero)} aprovado`;
+    return createPortal(
+        <div className="fixed inset-0 z-[999] bg-slate-900/60 flex items-center justify-center p-4 print:hidden" onClick={() => !lancando && onClose()}>
+            <div role="dialog" aria-modal="true" aria-label={titulo} onClick={e => e.stopPropagation()} className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4 text-slate-700">
+                <h2 className="text-lg font-black text-slate-900">{titulo}</h2>
+                <p className="text-sm">Quer lançar como pedido? Ele entra em Gestão de Pedidos, na coluna <strong>Na impressora / Fabrico</strong>, com as peças e o valor deste orçamento.</p>
+                <p className="text-sm font-bold text-slate-900">{orc.cliente || 'Sem cliente'}, {formatMoney(orc.total)}</p>
+                <div className="flex flex-wrap gap-3 pt-2">
+                    <button type="button" disabled={lancando} onClick={lancar} className={`${btnPrimario} flex-1`}><Icon name="shopping-bag" size={16} />{lancando ? 'Lançando...' : 'Lançar pedido'}</button>
+                    <button type="button" disabled={lancando} onClick={() => { onSoAprovar(orc); onClose(); }} className={btnSecundario}>Só aprovar</button>
+                </div>
+            </div>
+        </div>,
+        document.body
+    );
+}
+
+function Ver({ orc, pecas, loja, onStatus, onPedir }) {
     const navigate = useNavigate();
     const imprimirAoAbrir = useLocation().state?.imprimir;
     const s = situacao(orc);
@@ -73,6 +105,9 @@ function Ver({ orc, pecas, loja, onStatus }) {
             <div className="flex flex-wrap items-center gap-3">
                 <Link to={LISTA} className={btnSecundario}><Icon name="arrow-left" size={16} />Orçamentos</Link>
                 <Selo s={s} />
+                {orc.pedidoNumero
+                    ? <Lancado orc={orc} />
+                    : s.chave === 'aprovado' && <button type="button" onClick={() => onPedir(orc)} className={btnSecundario}><Icon name="shopping-bag" size={16} />Lançar como pedido</button>}
                 <div className="w-36 ml-auto"><Situacao orc={orc} onStatus={onStatus} /></div>
                 <Link to={NOVO} state={{ orcamento: orc }} className={btnSecundario}>{s.chave === 'vencido' ? 'Renovar' : 'Editar'}</Link>
                 <button type="button" onClick={() => window.print()} className={btnPrimario}><Icon name="printer" size={16} />Imprimir ou salvar em PDF</button>
@@ -92,8 +127,9 @@ function Ver({ orc, pecas, loja, onStatus }) {
 }
 
 // "consulta" só é ouvida com a tela aberta, para o histórico não pesar no resto do módulo
-export default function Orcamentos({ consulta, verId, pecas, loja, onStatus, onExcluir }) {
+export default function Orcamentos({ consulta, verId, pecas, loja, onStatus, onLancar, onExcluir }) {
     const [lista, setLista] = useState(null);
+    const [perguntar, setPerguntar] = useState(null); // orçamento sendo aprovado
     const [erro, setErro] = useState(false);
     const [filtro, setFiltro] = useState('todos');
     const [busca, setBusca] = useState('');
@@ -106,8 +142,12 @@ export default function Orcamentos({ consulta, verId, pecas, loja, onStatus, onE
     if (erro) return <p role="alert" className="text-sm font-bold text-red-700">Não foi possível carregar os orçamentos. Recarregue a página.</p>;
     if (!lista) return <p className="text-sm font-bold text-slate-500">Carregando...</p>;
 
+    // Ao aprovar, pergunta se vira pedido. O que já virou pedido não pergunta de novo.
+    const status = (orc, novo) => (novo === 'aprovado' && !orc.pedidoId ? setPerguntar(orc) : onStatus(orc, novo));
+    const pergunta = perguntar && <PerguntaPedido orc={perguntar} onLancar={onLancar} onSoAprovar={o => onStatus(o, 'aprovado')} onClose={() => setPerguntar(null)} />;
+
     const aberto = verId && lista.find(o => o.id === verId);
-    if (aberto) return <Ver key={aberto.id} orc={aberto} pecas={pecas} loja={loja} onStatus={onStatus} />;
+    if (aberto) return <><Ver key={aberto.id} orc={aberto} pecas={pecas} loja={loja} onStatus={status} onPedir={setPerguntar} />{pergunta}</>;
 
     if (!lista.length) {
         return (
@@ -147,9 +187,10 @@ export default function Orcamentos({ consulta, verId, pecas, loja, onStatus, onE
                             <strong className="block text-sm text-slate-900 group-hover:text-teal-700 break-words"><span className="tabular-nums">{numeroOrcamento(orc.numero)}</span> {orc.cliente || 'Sem cliente'}</strong>
                             <span className="text-xs text-slate-600">{dataBr(orc.emissao)}{orc.validoAte && `, válido até ${dataBr(orc.validoAte)}`}</span>
                         </Link>
+                        {orc.pedidoNumero && <Lancado orc={orc} />}
                         <Selo s={s} />
                         <strong className="text-sm tabular-nums sm:w-28 text-right">{formatMoney(orc.total)}</strong>
-                        <div className="w-36"><Situacao orc={orc} onStatus={onStatus} /></div>
+                        <div className="w-36"><Situacao orc={orc} onStatus={status} /></div>
                         <div className="flex items-center">
                             <Link to={NOVO} state={{ orcamento: orc }} aria-label={`${s.chave === 'vencido' ? 'Renovar' : 'Editar'} orçamento ${numeroOrcamento(orc.numero)}`} title={s.chave === 'vencido' ? 'Renovar' : 'Editar'} className="p-2 text-slate-500 hover:text-teal-700"><Icon name="edit-2" size={16} /></Link>
                             <button type="button" aria-label={`Excluir orçamento ${numeroOrcamento(orc.numero)}`} onClick={() => onExcluir(orc)} className="p-2 text-slate-500 hover:text-red-600 cursor-pointer"><Icon name="trash" size={16} /></button>
@@ -158,6 +199,7 @@ export default function Orcamentos({ consulta, verId, pecas, loja, onStatus, onE
                 ))}
             </ul>
             {!visiveis.length && <p className="p-6 text-sm text-slate-500 text-center">Nenhum orçamento encontrado.</p>}
+            {pergunta}
         </div>
     );
 }

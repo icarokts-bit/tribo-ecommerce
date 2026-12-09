@@ -126,7 +126,7 @@ export default function Orcamento({ pecas, insumos, loja, pecaInicial, editar, o
             </div>
 
             <div className="space-y-4 min-w-0 xl:sticky xl:top-0">
-                {editar && <p className="text-sm font-bold text-slate-700">Editando o orçamento {numeroOrcamento(editar.numero)}. Ao salvar, a data passa a ser hoje e ele volta para Em aberto.</p>}
+                {editar && <p className="text-sm font-bold text-slate-700">Editando o orçamento {numeroOrcamento(editar.numero)}. Ao salvar, a data passa a ser hoje e ele volta para Em aberto.{editar.pedidoNumero && ` O pedido ${editar.pedidoNumero}, já lançado, não muda: ajuste o pedido em Gestão de Pedidos.`}</p>}
                 <div className="flex flex-wrap gap-3">
                     <button type="button" disabled={!pronto || salvando} onClick={() => salvar(true)} className={`${btnPrimario} flex-1`}><Icon name="printer" size={16} />{salvando ? 'Salvando...' : 'Salvar e imprimir'}</button>
                     <button type="button" disabled={!pronto || salvando} onClick={() => salvar(false)} className={`${btnSecundario} disabled:opacity-50 disabled:cursor-not-allowed`}>Só salvar</button>
