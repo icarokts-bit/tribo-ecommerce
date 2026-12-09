@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation, us
 import { auth, db } from './firebase';
 import Icon from './components/Icon';
 import ConfirmarEmailMaster from './components/ConfirmarEmailMaster';
+import InstalarApp from './components/InstalarApp';
 import { carregarPermissoes, podeEntrarSemVerificar, ehMaster } from './utils/acesso';
 import { p, getLocalDateStr, getLocalMonthStr } from './utils/finance';
 import useFinanceiro from './hooks/useFinanceiro';
@@ -156,6 +157,8 @@ function AdminLayout({ children, user, filterMonth, setFilterMonth, modais, liqT
                       </div>
                   ))}
               </nav>
+
+              <InstalarApp classeTexto="hidden md:block text-xs" className="flex items-center justify-center md:justify-start gap-3 px-5 py-3 border-t border-slate-800 font-bold text-slate-300 hover:bg-slate-800 hover:text-white shrink-0" />
 
               <div className="p-4 border-t border-slate-800 bg-slate-950 flex items-center justify-center md:justify-start gap-3 shrink-0">
                   <div className="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center font-black text-xs shrink-0">

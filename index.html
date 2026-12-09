@@ -7,11 +7,19 @@
     <title>Tribo Sistemas - SaaS</title>
 
     <!-- ========================================== -->
-    <!-- 1. LIGAÇÃO DO PWA (MANIFESTO E CORES)      -->
+    <!-- 1. INSTALAÇÃO DO SISTEMA COMO APLICATIVO   -->
+    <!-- Só no login e no painel: quem visita uma   -->
+    <!-- loja não deve instalar o sistema de gestão -->
     <!-- ========================================== -->
-    <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#0f172a" />
-    <link rel="apple-touch-icon" href="/icon-192x192.png" />
+    <script>
+      if (/^\/(login|admin)?(\/|$)/.test(location.pathname)) {
+        document.head.insertAdjacentHTML('beforeend',
+          '<link rel="manifest" href="/manifest.json">' +
+          '<link rel="apple-touch-icon" href="/app-apple-180.png">' +
+          '<meta name="apple-mobile-web-app-title" content="Tribo Sistemas">');
+      }
+    </script>
     <!-- ========================================== -->
 
   </head>

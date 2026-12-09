@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { auth } from '../firebase';
+import InstalarApp from '../components/InstalarApp';
 import { carregarPermissoes, podeEntrarSemVerificar } from '../utils/acesso';
 
 function Login({ onLogin }) {
@@ -139,6 +140,8 @@ function Login({ onLogin }) {
                         {isRegistering ? 'Já tem uma conta? Faça login' : 'Não tem conta? Teste grátis'}
                     </button>
                 </div>
+
+                <InstalarApp className="mt-6 pt-5 border-t border-slate-200 w-full flex items-center justify-center gap-2 text-sm font-bold text-slate-500 hover:text-slate-700" />
             </div>
         </div>
     );
