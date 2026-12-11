@@ -1,35 +1,13 @@
 import React from 'react';
+import { Dado } from '../../components/Impressao';
 import { formatMoney } from '../../utils/finance';
+import { formatarTelefone, paleta } from '../../utils/loja';
 import { numeroOrcamento } from '../../utils/orcamento';
-
-const luminancia = (hex) => [1, 3, 5]
-    .map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
-    .reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
-
-// Cor escolhida em Ajustes. Cores claras recebem texto escuro para continuar legíveis.
-const paleta = (corLoja) => {
-    const cor = /^#[0-9a-f]{6}$/i.test(corLoja || '') ? corLoja : '#0f766e';
-    const clara = luminancia(cor) > 0.3;
-    return { cor, suave: `${cor}14`, sobreCor: clara ? '#0f172a' : '#ffffff', texto: clara ? '#0f172a' : cor };
-};
-
-const telefone = (valor) => {
-    const n = String(valor || '').replace(/[^0-9]/g, '').replace(/^55(?=[0-9]{10,11}$)/, '');
-    return n.length === 10 || n.length === 11 ? `(${n.slice(0, 2)}) ${n.slice(2, -4)}-${n.slice(-4)}` : valor;
-};
-
-const Dado = ({ rotulo, children, className = '' }) => (
-    <div className={`min-w-0 ${className}`}>
-        <span className="block text-xs text-slate-500">{rotulo}</span>
-        <span className="block font-bold break-words">{children}</span>
-    </div>
-);
 
 // O que o cliente recebe: nunca mostrar custo, margem ou taxa aqui
 export default function FolhaOrcamento({ loja, numero, cliente, linhas, total, emissao, validade, observacoes }) {
     const { cor, suave, sobreCor, texto } = paleta(loja.corPrincipal);
-    const contato = [telefone(loja.whatsapp || loja.telefone), loja.mostrarEndereco !== false && loja.endereco].filter(Boolean);
+    const contato = [formatarTelefone(loja.whatsapp || loja.telefone), loja.mostrarEndereco !== false && loja.endereco].filter(Boolean);
     const unidades = linhas.reduce((s, l) => s + l.qtd, 0);
 
     return (

@@ -2,21 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Icon from '../../components/Icon';
+import Impressao from '../../components/Impressao';
 import { formatMoney } from '../../utils/finance';
 import { dataBr, numeroOrcamento, situacao } from '../../utils/orcamento';
 import Folha from './FolhaOrcamento';
 import { inputCls, btnPrimario, btnSecundario } from './ui';
-
-// Margem zero na página esconde o endereço do site que o navegador imprime no rodapé.
-// O respiro de cada folha vem do thead e do tfoot, que se repetem a cada página.
-const CSS_IMPRESSAO = `
-.folha-impressao { display: none; }
-@media print {
-    @page { size: A4; margin: 0; }
-    html { font-size: 15px; }
-    body > :not(.folha-impressao) { display: none !important; }
-    .folha-impressao { display: block; }
-}`;
 
 const LISTA = '/admin/impressao-3d/orcamentos';
 const NOVO = '/admin/impressao-3d/novo-orcamento';
@@ -37,7 +27,7 @@ const Situacao = ({ orc, onStatus }) => (
 
 // Aviso de que o orçamento já virou pedido, com atalho para a Gestão de Pedidos
 const Lancado = ({ orc }) => (
-    <Link to="/admin/pedidos" className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-800 hover:underline whitespace-nowrap">
+    <Link to={`/admin/pedidos?ver=${orc.pedidoId}`} state={{ voltar: `${LISTA}?ver=${orc.id}` }} className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-800 hover:underline whitespace-nowrap">
         <Icon name="shopping-bag" size={14} />Pedido {orc.pedidoNumero}
     </Link>
 );
@@ -113,15 +103,7 @@ function Ver({ orc, pecas, loja, onStatus, onPedir }) {
                 <button type="button" onClick={() => window.print()} className={btnPrimario}><Icon name="printer" size={16} />Imprimir ou salvar em PDF</button>
             </div>
             <section aria-label={titulo} className="bg-white shadow-lg p-5 md:p-10">{folha}</section>
-            {createPortal(
-                <div className="folha-impressao">
-                    <style>{CSS_IMPRESSAO}</style>
-                    <table className="w-full table-fixed">
-                        <thead><tr><td className="h-[12mm]" /></tr></thead>
-                        <tbody><tr><td className="px-[14mm]">{folha}</td></tr></tbody>
-                        <tfoot><tr><td className="h-[12mm]" /></tr></tfoot>
-                    </table>
-                </div>, document.body)}
+            <Impressao>{folha}</Impressao>
         </div>
     );
 }

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../firebase';
 import useModulo from '../../hooks/useModulo';
+import { perfilDaLoja } from '../../utils/loja';
 import { numeroOrcamento, pedidoDoOrcamento } from '../../utils/orcamento';
 import { CONFIG_PADRAO, canalComFrete, gerarFicha } from '../../utils/custos3d';
 import Calculadora from './Calculadora';
@@ -25,16 +26,6 @@ const normalizarInsumo = (i) => {
         nome: i.nome || i.name || 'Sem nome',
         unidade: un === 'kg' ? 'g' : un === 'l' ? 'ml' : un,
         custoUnitario: i.custoUnitario || i.precoCusto || i.price || i.valor || 0,
-    };
-};
-
-// Perfil salvo em Ajustes (settings/loja). Contas antigas têm nome e logo em outro documento.
-const perfilDaLoja = (docs) => {
-    const ordem = [...docs].sort((a, b) => (b.id === 'loja') - (a.id === 'loja'));
-    const campo = (k) => ordem.find(d => d[k])?.[k] || '';
-    return {
-        ...Object.fromEntries(['nomeLoja', 'logoUrl', 'corPrincipal', 'whatsapp', 'telefone', 'endereco'].map(k => [k, campo(k)])),
-        mostrarEndereco: ordem.find(d => 'mostrarEndereco' in d)?.mostrarEndereco,
     };
 };
 

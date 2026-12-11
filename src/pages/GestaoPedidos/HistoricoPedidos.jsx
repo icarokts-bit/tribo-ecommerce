@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { db } from '../../firebase';
+import { mudarEtapa } from '../../utils/pedido';
 import Icon from '../../components/Icon';
 
 export default function HistoricoPedidos({ user, permissoes, donoUid: propDonoUid }) {
@@ -8,7 +10,6 @@ export default function HistoricoPedidos({ user, permissoes, donoUid: propDonoUi
     const [busca, setBusca] = useState('');
     const [filtroStatus, setFiltroStatus] = useState('todos');
     const [filtroPeriodo, setFiltroPeriodo] = useState('todos');
-    const [pedidoDetalhes, setPedidoDetalhes] = useState(null);
 
     const donoUid = propDonoUid || permissoes?.donoUid || user?.uid;
 
@@ -85,16 +86,9 @@ export default function HistoricoPedidos({ user, permissoes, donoUid: propDonoUi
 
     const alterarStatusPedido = async (pedido, novoStatus) => {
         if (!donoUid) return;
-        const atualizado = {
-            ...pedido,
-            status: novoStatus,
-            etapa: novoStatus,
-            orderStatus: novoStatus,
-            updatedAt: new Date().toISOString()
-        };
+        const atualizado = mudarEtapa(pedido, novoStatus);
 
         setPedidos(prev => prev.map(p => p.id === pedido.id ? atualizado : p));
-        if (pedidoDetalhes?.id === pedido.id) setPedidoDetalhes(atualizado);
 
         const colecoes = ['orders', 'pedidos', 'delivery_orders', 'ecommerce_orders'];
         try {
@@ -118,7 +112,6 @@ export default function HistoricoPedidos({ user, permissoes, donoUid: propDonoUi
                 )
             );
             setPedidos(prev => prev.filter(p => p.id !== pedidoId));
-            setPedidoDetalhes(null);
         } catch (error) {
             console.error("Erro ao excluir:", error);
         }
@@ -342,7 +335,7 @@ export default function HistoricoPedidos({ user, permissoes, donoUid: propDonoUi
 
                                             <td className="p-4">
                                                 <span className="text-[10px] font-black uppercase bg-slate-100 text-slate-700 px-2.5 py-1 rounded">
-                                                    {ped.formaPagamento || ped.paymentMethod || 'PIX'}
+                                                    {ped.formaPagamento || ped.paymentMethod || 'A definir'}
                                                 </span>
                                             </td>
 
@@ -366,13 +359,13 @@ export default function HistoricoPedidos({ user, permissoes, donoUid: propDonoUi
                                             </td>
 
                                             <td className="p-4 text-right whitespace-nowrap">
-                                                <button
-                                                    onClick={() => setPedidoDetalhes(ped)}
-                                                    className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg mr-1"
-                                                    title="Ver Detalhes"
+                                                <Link
+                                                    to={`/admin/pedidos?ver=${ped.id}`}
+                                                    state={{ voltar: '/admin/historico' }}
+                                                    className="inline-block p-2 text-blue-600 hover:bg-blue-50 rounded-lg mr-1 text-xs font-black"
                                                 >
-                                                    <Icon name="eye" size={16} />
-                                                </button>
+                                                    Abrir
+                                                </Link>
                                                 <button
                                                     onClick={() => excluirPedido(ped.id)}
                                                     className="p-2 text-red-400 hover:bg-red-50 hover:text-red-600 rounded-lg"
@@ -390,75 +383,6 @@ export default function HistoricoPedidos({ user, permissoes, donoUid: propDonoUi
                 </div>
             </div>
 
-            {/* MODAL DE VISUALIZAÇÃO COMPLETA DO PEDIDO */}
-            {pedidoDetalhes && (
-                <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                    <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden">
-                        <div className="bg-slate-900 text-white p-5 flex justify-between items-center">
-                            <div>
-                                <h3 className="font-black text-base uppercase">
-                                    Pedido #{pedidoDetalhes.orderNumber || pedidoDetalhes.codigo || pedidoDetalhes.id?.slice(0, 6).toUpperCase()}
-                                </h3>
-                                <span className="text-xs text-slate-400">Ficha completa do histórico</span>
-                            </div>
-                            <button onClick={() => setPedidoDetalhes(null)} className="text-white/70 hover:text-white text-xl">✕</button>
-                        </div>
-
-                        <div className="p-6 space-y-4 text-xs">
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <span className="text-[10px] font-black uppercase text-slate-400 block">Cliente</span>
-                                    <p className="font-black text-sm text-slate-800">{pedidoDetalhes.customerName || pedidoDetalhes.nome}</p>
-                                    <p className="font-bold text-emerald-600">{pedidoDetalhes.customerPhone || pedidoDetalhes.telefone}</p>
-                                </div>
-                                <div>
-                                    <span className="text-[10px] font-black uppercase text-slate-400 block">Pagamento</span>
-                                    <p className="font-black text-sm text-slate-800">{pedidoDetalhes.formaPagamento || pedidoDetalhes.paymentMethod || 'PIX'}</p>
-                                </div>
-                            </div>
-
-                            <div>
-                                <span className="text-[10px] font-black uppercase text-slate-400 block">Endereço de Entrega</span>
-                                <p className="font-bold text-slate-700">{pedidoDetalhes.address || pedidoDetalhes.endereco || 'Não informado'}</p>
-                            </div>
-
-                            <div>
-                                <span className="text-[10px] font-black uppercase text-slate-400 block mb-1">Itens Comprados</span>
-                                <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5">
-                                    {(pedidoDetalhes.items || pedidoDetalhes.itens || []).map((it, i) => (
-                                        <div key={i} className="flex justify-between font-bold">
-                                            <span>{it.qtd || it.quantity || 1}x {it.name || it.nome}</span>
-                                            <span>{formatMoney((it.price || it.preco || 0) * (it.qtd || it.quantity || 1))}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-
-                            <div className="flex justify-between items-center pt-2 border-t border-slate-200">
-                                <span className="font-black uppercase text-slate-500">Valor Total:</span>
-                                <span className="font-black text-xl text-emerald-600">{formatMoney(pedidoDetalhes.total || pedidoDetalhes.valorTotal)}</span>
-                            </div>
-
-                            <div className="pt-2 flex gap-2">
-                                {normalizarStatus(pedidoDetalhes) !== 'concluido' && (
-                                    <button
-                                        onClick={() => alterarStatusPedido(pedidoDetalhes, 'concluido')}
-                                        className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-black uppercase text-center"
-                                    >
-                                        ✓ Marcar como Entregue
-                                    </button>
-                                )}
-                                <button
-                                    onClick={() => setPedidoDetalhes(null)}
-                                    className="px-5 py-3 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl font-black uppercase"
-                                >
-                                    Fechar
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            )}
         </div>
     );
 }

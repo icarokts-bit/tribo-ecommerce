@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../firebase';
 import Icon from '../../components/Icon';
-import ItensDoPedido from '../../components/ItensDoPedido';
+import { mudarEtapa } from '../../utils/pedido';
+import PedidoCompleto from './PedidoCompleto';
 
 const COLUNAS = [
     {
@@ -52,9 +54,11 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
     // Filtros de visualização no topo ('todos' | 'pedidos' | 'orcamentos')
     const [filtroTipo, setFiltroTipo] = useState('todos');
 
-    // Modal de Detalhes Rápidos e Rastreio
-    const [pedidoSelecionado, setPedidoSelecionado] = useState(null);
-    const [rastreioInput, setRastreioInput] = useState('');
+    // Pedido aberto em página inteira: /admin/pedidos?ver=ID
+    const navigate = useNavigate();
+    const voltarPara = useLocation().state?.voltar || '/admin/pedidos';
+    const verId = useSearchParams()[0].get('ver');
+    const pedidoSelecionado = verId ? pedidos.find(p => p.id === verId) : null;
 
     // Modal de Criação / Edição de Pedido ou Orçamento
     const [isFormOpen, setIsFormOpen] = useState(false);
@@ -240,27 +244,8 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
 
     const moverPedido = async (pedido, novoStatus) => {
         if (!donoUid) return;
-        const agora = new Date().toISOString();
-
-        const atualizado = {
-            ...pedido,
-            tipoRegistro: novoStatus === 'orcamento' ? 'orcamento' : 'pedido',
-            isQuote: novoStatus === 'orcamento',
-            status: novoStatus,
-            etapa: novoStatus,
-            orderStatus: novoStatus === 'concluido' ? 'delivered' : novoStatus,
-            deliveredAt: novoStatus === 'concluido' ? agora : (pedido.deliveredAt || null),
-            updatedAt: agora
-        };
-
+        const atualizado = mudarEtapa(pedido, novoStatus);
         setPedidos(prev => prev.map(p => p.id === pedido.id ? atualizado : p));
-        if (pedidoSelecionado?.id === pedido.id) {
-            if (novoStatus === 'concluido') {
-                setPedidoSelecionado(null);
-            } else {
-                setPedidoSelecionado(atualizado);
-            }
-        }
 
         try {
             await atualizarPedidoNasColecoes(pedido.id, atualizado);
@@ -279,24 +264,21 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
                 )
             );
             setPedidos(prev => prev.filter(p => p.id !== pedidoId));
-            setPedidoSelecionado(null);
+            if (verId) navigate(voltarPara);
         } catch (error) {
             console.error("Erro ao excluir:", error);
         }
     };
 
-    const salvarCodigoRastreio = async () => {
-        if (!pedidoSelecionado || !donoUid) return;
-        const atualizado = {
-            ...pedidoSelecionado,
-            trackingCode: rastreioInput.trim().toUpperCase(),
-            codigoRastreio: rastreioInput.trim().toUpperCase(),
-            updatedAt: new Date().toISOString()
-        };
-        setPedidos(prev => prev.map(p => p.id === pedidoSelecionado.id ? atualizado : p));
-        setPedidoSelecionado(atualizado);
-        await atualizarPedidoNasColecoes(pedidoSelecionado.id, atualizado);
-        alert("Código de rastreio salvo! O cliente já pode visualizá-lo em 'Meus Pedidos'.");
+    const salvarNoPedido = async (pedido, mudancas) => {
+        const dados = { ...mudancas, updatedAt: new Date().toISOString() };
+        try {
+            await atualizarPedidoNasColecoes(pedido.id, { ...pedido, ...dados });
+            setPedidos(prev => prev.map(p => p.id === pedido.id ? { ...p, ...dados } : p));
+        } catch (error) {
+            console.error("Erro ao salvar o pedido:", error);
+            alert("Não foi possível salvar. Confira a internet e tente de novo.");
+        }
     };
 
     // =========================================================
@@ -331,12 +313,13 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
 
     const abrirModalEditar = (ped) => {
         const listaItens = Array.isArray(ped.items) ? ped.items : Array.isArray(ped.itens) ? ped.itens : [];
-        const itensNormalizados = listaItens.map((it, idx) => ({
-            id: it.id || `item-${idx}`,
-            name: it.name || it.nome || 'Produto',
-            qtd: Number(it.qtd || it.quantity || it.quantidade || 1),
-            price: Number(it.price || it.preco || it.unitPrice || 0)
-        }));
+        // Mantém foto, medidas e a ligação com o produto; só os campos repetidos saem, para não ficarem velhos
+        const itensNormalizados = listaItens.map(({ total: _t, unitPrice, quantidade, ...it }, idx) => {
+            const name = it.name || it.nome || 'Produto';
+            const qtd = Number(it.qtd || it.quantity || quantidade || 1);
+            const price = Number(it.price || it.preco || unitPrice || 0);
+            return { ...it, id: it.id || `item-${idx}`, name, nome: name, qtd, quantity: qtd, price, preco: price };
+        });
 
         if (itensNormalizados.length === 0 && ped.resumoItens) {
             itensNormalizados.push({
@@ -356,10 +339,10 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
             customerEmail: ped.customerEmail || ped.email || '',
             cep: ped.cep || '',
             address: ped.address || ped.endereco || '',
-            shippingMethod: ped.shippingMethod || ped.modalidadeFrete || 'PAC',
+            shippingMethod: ped.shippingMethod || ped.modalidadeFrete || '',
             deliveryFee: Number(ped.deliveryFee || ped.valorFrete || ped.taxaEntrega || 0),
             discount: Number(ped.discount || ped.desconto || 0),
-            paymentMethod: ped.paymentMethod || ped.formaPagamento || 'PIX',
+            paymentMethod: ped.paymentMethod || ped.formaPagamento || '',
             notes: ped.notes || ped.observacao || ped.observacoes || '',
             trackingCode: ped.trackingCode || ped.codigoRastreio || '',
             status: ped.status || ped.etapa || 'novo',
@@ -369,7 +352,6 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
         setItemNomeTemp('');
         setItemQtdTemp(1);
         setItemPrecoTemp('');
-        setPedidoSelecionado(null);
         setIsFormOpen(true);
     };
 
@@ -555,7 +537,7 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
         const freteTxt = Number(ped.deliveryFee || ped.valorFrete || 0) > 0 ? `\nFrete (${ped.modalidadeFrete || 'Envio'}): ${formatMoney(ped.deliveryFee || ped.valorFrete)}` : '';
         const descTxt = Number(ped.discount || ped.desconto || 0) > 0 ? `\nDesconto: -${formatMoney(ped.discount || ped.desconto)}` : '';
 
-        const msg = `Olá *${ped.customerName || ped.nome}*!\nSegue o seu *${ehOrcamento(ped) ? 'Orçamento' : 'Pedido'} #${codigo}*:\n\n${itensTxt}${freteTxt}${descTxt}\n\n*Total: ${formatMoney(ped.total || ped.valorTotal)}*\nForma de Pagamento: ${ped.formaPagamento || ped.paymentMethod || 'PIX'}${ped.notes ? `\nObs: ${ped.notes}` : ''}`;
+        const msg = `Olá *${ped.customerName || ped.nome}*!\nSegue o seu *${ehOrcamento(ped) ? 'Orçamento' : 'Pedido'} #${codigo}*:\n\n${itensTxt}${freteTxt}${descTxt}\n\n*Total: ${formatMoney(ped.total || ped.valorTotal)}*\nForma de Pagamento: ${ped.formaPagamento || ped.paymentMethod || 'a combinar'}${ped.notes ? `\nObs: ${ped.notes}` : ''}`;
         const url = fone ? `https://wa.me/55${fone}?text=${encodeURIComponent(msg)}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
         window.open(url, '_blank');
     };
@@ -574,7 +556,22 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
 
     return (
         <div className="p-4 md:p-6 space-y-6 font-sans min-h-screen bg-slate-100">
-            
+            {verId && (pedidoSelecionado ? (
+                <PedidoCompleto key={verId} pedido={pedidoSelecionado} catalogo={catalogoProdutos} pecas={pecas3d} donoUid={donoUid}
+                    onVoltar={() => navigate(voltarPara)}
+                    onEtapa={etapa => moverPedido(pedidoSelecionado, etapa)}
+                    onSalvar={mudancas => salvarNoPedido(pedidoSelecionado, mudancas)}
+                    onEditar={() => abrirModalEditar(pedidoSelecionado)}
+                    onExcluir={() => excluirPedido(pedidoSelecionado.id)}
+                    onWhatsApp={() => enviarOrcamentoWhatsApp(pedidoSelecionado)} />
+            ) : (
+                <div className="max-w-6xl mx-auto bg-white rounded-2xl border border-slate-200 p-10 flex flex-col items-center gap-4 text-center">
+                    <p className="text-base font-bold text-slate-600">{loading ? 'Carregando o pedido...' : 'Este pedido não existe mais.'}</p>
+                    {!loading && <button type="button" onClick={() => navigate(voltarPara)} className="px-4 py-2.5 rounded-xl font-black text-sm bg-slate-900 text-white cursor-pointer">Voltar</button>}
+                </div>
+            ))}
+
+            {!verId && <>
             {/* CABEÇALHO DO PAINEL DE PRODUÇÃO COM LETRAS MAIORES E BEM LEGÍVEIS */}
             <header className="bg-white rounded-2xl border border-slate-200 px-6 py-5 flex flex-wrap items-center justify-between gap-4 shadow-sm">
                 <div className="flex items-center gap-4">
@@ -756,7 +753,7 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
 
                                                 <div className="flex items-center justify-between pt-1">
                                                     <span className="text-xs font-black uppercase bg-slate-100 text-slate-700 px-2.5 py-1 rounded-lg">
-                                                        {ped.modalidadeFrete || 'Envio'} • {ped.formaPagamento || ped.paymentMethod || 'PIX'}
+                                                        {ped.modalidadeFrete || 'Envio a definir'} • {ped.formaPagamento || ped.paymentMethod || 'Pagamento a definir'}
                                                     </span>
                                                     <span className="font-black text-lg text-emerald-600">
                                                         {formatMoney(total)}
@@ -792,13 +789,10 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
                                                     )}
 
                                                     <button
-                                                        onClick={() => {
-                                                            setPedidoSelecionado(ped);
-                                                            setRastreioInput(ped.trackingCode || ped.codigoRastreio || '');
-                                                        }}
+                                                        onClick={() => navigate(`/admin/pedidos?ver=${ped.id}`)}
                                                         className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-black text-xs uppercase cursor-pointer"
                                                     >
-                                                        Detalhes
+                                                        Abrir pedido
                                                     </button>
 
                                                     {proxColuna ? (
@@ -828,6 +822,8 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
                     );
                 })}
             </div>
+
+            </>}
 
             {/* MODAL DE SEGURANÇA COM SENHA PARA ZERAR O CONTADOR DE PEDIDOS (0001) */}
             {modalResetOpen && (
@@ -1175,6 +1171,7 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
                                             onChange={e => setFormData({ ...formData, shippingMethod: e.target.value })}
                                             className="w-full h-11 px-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-bold outline-none"
                                         >
+                                            <option value="">A definir</option>
                                             <option value="Retirada">Retirada na Loja</option>
                                             <option value="PAC">Correios PAC</option>
                                             <option value="SEDEX">Correios SEDEX</option>
@@ -1209,6 +1206,7 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
                                             onChange={e => setFormData({ ...formData, paymentMethod: e.target.value })}
                                             className="w-full h-11 px-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-bold outline-none"
                                         >
+                                            <option value="">A definir</option>
                                             <option value="PIX">PIX</option>
                                             <option value="Cartão de Crédito">Cartão de Crédito</option>
                                             <option value="Cartão de Débito">Cartão de Débito</option>
@@ -1220,7 +1218,7 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
                                     <div>
-                                        <label className="text-xs font-black uppercase text-slate-600 block mb-1.5 truncate">Observações Internas / Personalização</label>
+                                        <label className="text-xs font-black uppercase text-slate-600 block mb-1.5 truncate">Observações / Personalização</label>
                                         <input
                                             type="text"
                                             value={formData.notes}
@@ -1271,100 +1269,6 @@ export default function Kanban({ user, permissoes, donoUid: propDonoUid }) {
                 </div>
             )}
 
-            {/* MODAL DE DETALHES RÁPIDOS + RASTREIO + MARCAR COMO ENTREGUE */}
-            {pedidoSelecionado && (
-                <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                    <div className="bg-white w-full max-w-2xl max-h-full rounded-2xl shadow-2xl overflow-hidden flex flex-col">
-                        <div className="bg-slate-900 text-white p-5 flex justify-between items-center shrink-0">
-                            <div>
-                                <h3 className="font-black text-lg uppercase">
-                                    {ehOrcamento(pedidoSelecionado) ? 'Orçamento' : 'Pedido'} #{pedidoSelecionado.orderNumber || pedidoSelecionado.codigo}
-                                </h3>
-                                <span className="text-xs text-slate-300">Gerenciar entrega, edição e rastreio</span>
-                            </div>
-                            <button onClick={() => setPedidoSelecionado(null)} className="text-white/70 hover:text-white text-2xl">✕</button>
-                        </div>
-
-                        <div className="p-6 space-y-4 text-sm overflow-y-auto">
-                            <div className="flex justify-between items-start">
-                                <div>
-                                    <span className="text-xs font-black uppercase text-slate-400 block">Cliente / Contato</span>
-                                    <p className="font-black text-base text-slate-900">{pedidoSelecionado.customerName || pedidoSelecionado.nome}</p>
-                                    <p className="font-bold text-emerald-600">{pedidoSelecionado.customerPhone || pedidoSelecionado.telefone}</p>
-                                </div>
-                                <button
-                                    onClick={() => abrirModalEditar(pedidoSelecionado)}
-                                    className="px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl font-black text-xs uppercase flex items-center gap-1.5 cursor-pointer"
-                                >
-                                    <Icon name="edit" size={16} /> Editar Tudo
-                                </button>
-                            </div>
-
-                            <div>
-                                <span className="text-xs font-black uppercase text-slate-400 block">Endereço Completo e CEP</span>
-                                <p className="font-bold text-slate-700 bg-slate-50 p-3 rounded-xl border border-slate-200 mt-1">
-                                    {pedidoSelecionado.address || pedidoSelecionado.endereco || 'Não informado'}
-                                </p>
-                            </div>
-
-                            <ItensDoPedido key={pedidoSelecionado.id} pedido={pedidoSelecionado} catalogo={catalogoProdutos} pecas={pecas3d} donoUid={donoUid} />
-
-                            {(pedidoSelecionado.observacao || pedidoSelecionado.notes) && (
-                                <div>
-                                    <span className="text-xs font-black uppercase text-slate-400 block">Observações</span>
-                                    <p className="font-bold text-slate-700 bg-amber-50 p-3 rounded-xl border border-amber-200 mt-1 whitespace-pre-line">{pedidoSelecionado.observacao || pedidoSelecionado.notes}</p>
-                                </div>
-                            )}
-
-                            <div className="bg-blue-50/60 p-4 rounded-xl border border-blue-200 space-y-2">
-                                <label className="text-xs font-black uppercase text-blue-800 block">
-                                    Código de Rastreio (Correios / Transportadora)
-                                </label>
-                                <div className="flex gap-2">
-                                    <input
-                                        type="text"
-                                        value={rastreioInput}
-                                        onChange={e => setRastreioInput(e.target.value)}
-                                        placeholder="Ex: AA123456789BR"
-                                        className="flex-1 p-2.5 bg-white border border-blue-200 rounded-lg font-black text-sm uppercase outline-none"
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={salvarCodigoRastreio}
-                                        className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-black text-xs uppercase cursor-pointer"
-                                    >
-                                        Salvar
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div className="flex justify-between items-center pt-2 border-t border-slate-200">
-                                <span className="font-black uppercase text-slate-500">
-                                    Total ({pedidoSelecionado.modalidadeFrete || 'Frete'} • {pedidoSelecionado.formaPagamento || 'PIX'}):
-                                </span>
-                                <span className="font-black text-xl text-emerald-600">{formatMoney(pedidoSelecionado.total || pedidoSelecionado.valorTotal)}</span>
-                            </div>
-
-                            <div className="pt-2 flex flex-col gap-2.5">
-                                <button
-                                    type="button"
-                                    onClick={() => moverPedido(pedidoSelecionado, 'concluido')}
-                                    className="w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-black uppercase text-xs md:text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
-                                >
-                                    ✓ Finalizar Pedido (Marcar como Entregue)
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => enviarOrcamentoWhatsApp(pedidoSelecionado)}
-                                    className="w-full py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-black uppercase text-xs md:text-sm cursor-pointer"
-                                >
-                                    Enviar Resumo no WhatsApp do Cliente
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            )}
         </div>
     );
 }

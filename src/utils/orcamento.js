@@ -42,7 +42,7 @@ export function pedidoDoOrcamento(orc, numeroPedido, id, agora = new Date()) {
         items, itens: items, products: items, resumoItens: items.map(i => `${i.qtd}x ${i.name}`).join(', '),
         subtotal: orc.total, total: orc.total, valorTotal: orc.total, totalAmount: orc.total,
         deliveryFee: 0, discount: 0, notes: obs, observacao: obs, observacoes: obs,
-        status: 'producao', etapa: 'producao', orderStatus: 'producao',
+        status: 'producao', etapa: 'producao', orderStatus: 'producao', datasEtapas: { producao: quando },
         createdAt: quando, updatedAt: quando, timestamp: agora.getTime(),
     };
 }

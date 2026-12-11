@@ -19,7 +19,9 @@ export function ilustrarItens(pedido, { catalogo = [], pecas = [], orcamento = n
     const itens = Array.isArray(pedido?.items) ? pedido.items : Array.isArray(pedido?.itens) ? pedido.itens : [];
     return itens.map((it, i) => {
         const nome = it.name || it.nome || 'Produto';
-        const pecaId = it.pecaId || orcamento?.itens?.[i]?.id;
+        // Itens antigos guardam só a posição no orçamento: "<id do orçamento>-<posição>"
+        const posicao = orcamento && String(it.id || '').startsWith(`${pedido.orcamentoId}-`) ? String(it.id).slice(pedido.orcamentoId.length + 1) : '';
+        const pecaId = it.pecaId || orcamento?.itens?.[posicao]?.id;
         const peca = (pecaId && pecas.find(p => p.id === pecaId)) || porNome(pecas, 'nome', nome);
         const idProduto = it.productId || it.id;
         const produto = (idProduto && catalogo.find(p => String(p.id) === String(idProduto))) || porNome(catalogo, 'name', nome);
