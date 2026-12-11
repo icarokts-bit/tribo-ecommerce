@@ -13,10 +13,10 @@ const paraCampo = (v) => (v || v === 0) ? String(v).replace('.', ',') : '';
 const norm = (s) => (s || '').trim().toLowerCase();
 
 // Aviso para as telas que dependem de uma conta cadastrada
-export function SemConta({ texto = 'Nenhuma conta cadastrada.', className = '' }) {
+export function SemConta({ texto = 'Nenhuma conta cadastrada.', link = 'Cadastrar conta ou cartão', className = '' }) {
     return (
         <p className={`text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5 ${className}`}>
-            {texto} <Link to="/admin/ajustes?aba=financeiro" className="font-black underline">Cadastrar conta ou cartão</Link>
+            {texto} <Link to="/admin/ajustes?aba=financeiro" className="font-black underline">{link}</Link>
         </p>
     );
 }

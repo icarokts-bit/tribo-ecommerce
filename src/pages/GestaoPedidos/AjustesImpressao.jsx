@@ -4,6 +4,7 @@ import { db } from '../../firebase';
 import { useSearchParams } from 'react-router-dom';
 import Icon from '../../components/Icon';
 import ContasCartoes from '../../components/ContasCartoes';
+import Categorias from '../../components/Categorias';
 
 const IMAGEM_PADRAO_PROJETOS = "https://images.unsplash.com/photo-1631541909061-71e349d1f203?auto=format&fit=crop&w=600&q=80";
 
@@ -12,7 +13,7 @@ const LINKS_RESERVADOS = ['login', 'admin', 'assets', 'api'];
 
 const limparLink = (texto) => texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '');
 
-export default function GestaoDelivery({ user, permissoes, donoUid: propDonoUid, accounts, transactions }) {
+export default function GestaoDelivery({ user, permissoes, donoUid: propDonoUid, accounts, transactions, categories }) {
     const donoUid = propDonoUid || permissoes?.donoUid || user?.uid;
 
     const [params] = useSearchParams();
@@ -635,6 +636,7 @@ export default function GestaoDelivery({ user, permissoes, donoUid: propDonoUid,
                     {/* ABA: DADOS FINANCEIROS                                    */}
                     {/* ========================================================= */}
                     {abaAtiva === 'financeiro' && <ContasCartoes donoUid={donoUid} accounts={accounts} transactions={transactions} />}
+                    {abaAtiva === 'financeiro' && <Categorias donoUid={donoUid} categories={categories} transactions={transactions} />}
                     {abaAtiva === 'financeiro' && (
                         <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
                             <h3 className="font-black text-sm uppercase text-slate-800">Configuração de Recebimento (PIX)</h3>

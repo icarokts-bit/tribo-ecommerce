@@ -65,6 +65,7 @@ export default function DashboardFin({
                 </div>
 
                 {accounts?.length === 0 && <SemConta />}
+                {categories?.length === 0 && txForm.type !== 'transferencia' && <SemConta texto="Nenhuma categoria cadastrada." link="Cadastrar categorias" />}
 
                 <div className="grid grid-cols-3 gap-2">
                     <div className="col-span-2">
@@ -133,7 +134,7 @@ export default function DashboardFin({
                             <select className="w-full p-2 bg-white border border-slate-200 rounded-md font-black text-slate-900 outline-none focus:border-slate-400" 
                                 value={txForm.cat} onChange={e=>setTxForm({...txForm, cat: e.target.value})}>
                                 <option value="">Escolha...</option>
-                                {categories?.sort((a,b)=>a.name.localeCompare(b.name)).map(c=><option key={c.id} value={c.name}>{c.name}</option>)}
+                                {[...(categories || [])].sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(c=><option key={c.id} value={c.name}>{c.name}</option>)}
                             </select>
                         </div>
                     )}
@@ -225,7 +226,7 @@ export default function DashboardFin({
                                         <span>Todas as Categorias</span>
                                     </label>
                                     <hr className="my-1 border-slate-200"/>
-                                    {categories?.sort((a,b)=>a.name.localeCompare(b.name)).map(c => (
+                                    {[...(categories || [])].sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(c => (
                                         <label key={c.id} className="flex items-center gap-2 text-[9px] font-black cursor-pointer p-1.5 hover:bg-slate-50 rounded overflow-hidden">
                                             <input type="checkbox" checked={catFilter.includes(c.name)} onChange={(e) => {
                                                 if(e.target.checked) setCatFilter([...catFilter, c.name]);
