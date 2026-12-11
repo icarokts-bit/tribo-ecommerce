@@ -1,10 +1,9 @@
 import React, { useMemo } from 'react';
+import { ehMovimentoDeFatura } from '../../utils/cartao';
 
-function Dre({ transactions = [], selectedMonth, selectedYear, formatMoney }) {
-    // 1. Calcula o mês do filtro atual (ex: "10/2026")
-    const month = selectedMonth !== undefined ? selectedMonth : new Date().getMonth();
-    const year = selectedYear !== undefined ? selectedYear : new Date().getFullYear();
-    const filterMonth = `${String(month + 1).padStart(2, '0')}/${year}`;
+function Dre({ transactions = [], filterMonth: mes, formatMoney }) {
+    // 1. Mês escolhido no topo da tela (ex: "10/2026")
+    const filterMonth = mes.split('-').reverse().join('/');
 
     // Fallback de segurança caso a função formatMoney não chegue pelas propriedades
     const safeFormatMoney = formatMoney || ((val) => Number(val || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
@@ -15,7 +14,8 @@ function Dre({ transactions = [], selectedMonth, selectedYear, formatMoney }) {
         const catCosts = {};
 
         (transactions || []).forEach(t => {
-            if (!t.date) return;
+            // Pagar a fatura não é receita nem custo: as compras do cartão já entraram
+            if (!t.date || ehMovimentoDeFatura(t)) return;
             
             // Extrai o mês e ano da data da transação (YYYY-MM-DD -> MM/YYYY)
             const [tYear, tMonth] = t.date.split('-');

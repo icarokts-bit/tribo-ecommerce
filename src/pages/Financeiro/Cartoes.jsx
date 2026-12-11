@@ -1,169 +1,104 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import Icon from '../../components/Icon';
-import { p, formatMoney, getTxMonth, isInvoicePayment } from '../../utils/finance';
+import { SemConta } from '../../components/ContasCartoes';
+import PagarFatura from '../../components/PagarFatura';
+import { db } from '../../firebase';
+import { p, formatMoney, safeDateDisplay } from '../../utils/finance';
+import { ehCartao, mesBR, lerFatura, dividaDoCartao } from '../../utils/cartao';
 
-function Cartoes({ accounts = [], transactions = [], selectedMonth, selectedYear }) {
-    // 1. Calcula o mês do filtro atual (ex: "10/2026")
-    const month = selectedMonth !== undefined ? selectedMonth : new Date().getMonth();
-    const year = selectedYear !== undefined ? selectedYear : new Date().getFullYear();
-    const filterMonth = `${String(month + 1).padStart(2, '0')}/${year}`;
+function Cartoes({ accounts = [], transactions = [], filterMonth, donoUid }) {
+    const [pagando, setPagando] = useState(null);
+    const cartoes = accounts.filter(ehCartao);
 
-    // 2. Extrai automaticamente os cartões da lista global de contas
-    const cardStats = (accounts || []).filter(a => a.type === 'cartao');
-
-    // Função temporária de fallback para o modal de fatura
-    const setInvoiceModal = (data) => {
-        alert(`Para dar baixa na fatura do ${data.cardName} no valor de ${formatMoney(data.total)}, vá ao separador Lançamentos e registe uma Saída.`);
+    // O pagamento gera 2 a 4 lançamentos com o mesmo baixaId: desfazer apaga todos
+    const desfazer = async (baixaId) => {
+        const itens = transactions.filter(t => t.baixaId === baixaId);
+        if (!window.confirm('Desfazer este pagamento? O valor volta para a conta e a fatura fica em aberto de novo.')) return;
+        try {
+            const lote = db.batch();
+            itens.forEach(t => lote.delete(db.doc(`artifacts/tribo-burger-financeiro/users/${donoUid}/transactions/${t.id}`)));
+            await lote.commit();
+        } catch (err) { alert('Erro ao desfazer: ' + err.message); }
     };
+
+    if (cartoes.length === 0) return (
+        <div className="p-8 text-center bg-white rounded-2xl border border-dashed border-slate-300 space-y-3">
+            <Icon name="credit-card" size={24} className="mx-auto text-slate-300" />
+            <SemConta texto="Nenhum cartão de crédito cadastrado." className="inline-block" />
+        </div>
+    );
 
     return (
         <div className="space-y-4 fade-in">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {cardStats.map(card => {
-                    // 1. Pega todas as compras deste cartão no mês atual.
-                    const cardTxs = (transactions || [])
-                        .filter(t => t.account === card.name && getTxMonth(t) === filterMonth && (!isInvoicePayment(t) || t.category === 'Fatura Rolada'))
-                        .sort((a, b) => new Date(b.date) - new Date(a.date));
-
-                    // 2. Calcula o valor total DA FATURA (Compras + Saldo Rolado do mês passado)
-                    const faturaTotal = cardTxs.reduce((acc, t) => t.type === 'saida' ? acc + p(t.amount) : acc - p(t.amount), 0);
-
-                    // 3. Verifica pagamentos e rolagens feitos NESTE mês
-                    const faturaPagamentos = (transactions || []).filter(t =>
-                        t.account === card.name &&
-                        isInvoicePayment(t) &&
-                        t.type === 'entrada' &&
-                        (t.billingMonth === filterMonth || getTxMonth(t) === filterMonth)
-                    );
-                    
-                    // Separar o dinheiro real que o cliente pagou da "Rolagem Automática"
-                    const pagamentosReais = faturaPagamentos.filter(t => !String(t.description).includes('Rolagem'));
-                    const pagamentosRolados = faturaPagamentos.filter(t => String(t.description).includes('Rolagem'));
-
-                    const valorPagoReal = pagamentosReais.reduce((acc, t) => acc + p(t.amount), 0);
-                    const valorRolado = pagamentosRolados.reduce((acc, t) => acc + p(t.amount), 0);
-                    const valorPagoSistema = valorPagoReal + valorRolado;
-                    
-                    const saldoPendenteReal = faturaTotal - valorPagoReal;
-                    const saldoPendenteSistema = faturaTotal - valorPagoSistema;
-                    
-                    // Margem de 5 cêntimos
-                    const isPaga = faturaTotal > 0 && valorPagoSistema >= (faturaTotal - 0.05); 
-                    const isParcialmentePaga = valorPagoReal > 0 && valorRolado > 0;
+            <div className="flex justify-end">
+                <Link to="/admin/ajustes?aba=financeiro" className="text-[11px] font-black uppercase text-slate-600 bg-white border border-slate-200 rounded-xl px-3 py-2 hover:bg-slate-50 flex items-center gap-1.5"><Icon name="settings" size={13} /> Contas e cartões</Link>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
+                {cartoes.map(cartao => {
+                    const f = lerFatura(cartao, transactions, filterMonth);
+                    const divida = dividaDoCartao(cartao, transactions);
+                    const parcial = f.quitada && f.rolado > 0;
+                    const situacao = f.total <= 0 ? null : parcial ? ['Parcial', 'bg-orange-500 text-white'] : f.quitada ? ['Paga', 'bg-emerald-500 text-white'] : ['Aberta', 'bg-orange-100 text-orange-700 border border-orange-200'];
+                    const baixas = [...new Map(f.baixas.filter(t => !(t.description || '').includes('Rolagem')).map(t => [t.baixaId || t.id, t])).values()];
 
                     return (
-                        <div key={card.id} className={`glass-card rounded-xl border p-4 shadow-sm flex flex-col transition-all ${isPaga ? (isParcialmentePaga ? 'bg-orange-50/30 border-orange-200' : 'bg-emerald-50/30 border-emerald-200') : 'bg-white'}`}>
-                            {/* CABEÇALHO DA FATURA */}
-                            <div className="flex justify-between items-start border-b border-slate-200 pb-3 mb-3">
-                                <div className="w-full">
-                                    <div className="flex justify-between items-start w-full">
-                                        <div>
-                                            <h3 className="font-black text-slate-800 uppercase tracking-widest text-[11px] flex items-center gap-1.5">
-                                                <Icon name="credit-card" size={12} className={isPaga ? (isParcialmentePaga ? "text-orange-500" : "text-emerald-500") : "text-slate-400"}/> {card.name}
-                                            </h3>
-                                            <p className="text-[9px] font-bold text-slate-400 mt-0.5 uppercase tracking-wider">Fatura Prevista ({filterMonth})</p>
-                                        </div>
-                                        
-                                        {/* ETIQUETAS DE STATUS DA FATURA */}
-                                        {faturaTotal > 0 && (
-                                            <span className={`text-[8px] font-black uppercase px-2 py-1 rounded shadow-sm ${isPaga ? (isParcialmentePaga ? 'bg-orange-500 text-white' : 'bg-emerald-500 text-white') : 'bg-orange-100 text-orange-600 border border-orange-200'}`}>
-                                                {isPaga ? (isParcialmentePaga ? 'Parcial' : 'Paga') : 'Aberta'}
-                                            </span>
-                                        )}
+                        <div key={cartao.id} className={`rounded-xl border p-4 shadow-sm flex flex-col ${parcial ? 'bg-orange-50/30 border-orange-200' : f.quitada ? 'bg-emerald-50/30 border-emerald-200' : 'bg-white border-slate-200'}`}>
+                            <div className="border-b border-slate-200 pb-3 mb-3">
+                                <div className="flex justify-between items-start gap-2">
+                                    <div className="min-w-0">
+                                        <h3 className="font-black text-slate-800 uppercase text-[12px] flex items-center gap-1.5"><Icon name="credit-card" size={13} className="text-slate-400 shrink-0" /> <span className="truncate">{cartao.name}</span></h3>
+                                        <p className="text-[10px] font-bold text-slate-500 mt-0.5">Fatura {mesBR(filterMonth)} · Vence {safeDateDisplay(f.vencimento)}</p>
                                     </div>
-                                    
-                                    <div className="mt-2">
-                                        <h2 className={`text-2xl font-black leading-none ${isPaga && !isParcialmentePaga ? 'text-emerald-600 line-through opacity-70' : 'text-slate-900'}`}>
-                                            {formatMoney(faturaTotal)}
-                                        </h2>
-                                    </div>
-                                    
-                                    {/* RESUMO PARCIAL */}
-                                    {isParcialmentePaga && (
-                                        <div className="mt-3 pt-3 border-t border-slate-200 border-dashed grid grid-cols-2 gap-2">
-                                            <div className="bg-white p-2 rounded border border-slate-100">
-                                                <span className="block text-[8px] font-black text-emerald-600 uppercase">Pago de Fato</span>
-                                                <span className="text-xs font-black text-emerald-700">{formatMoney(valorPagoReal)}</span>
-                                            </div>
-                                            <div className="bg-white p-2 rounded border border-slate-100">
-                                                <span className="block text-[8px] font-black text-red-500 uppercase">Rolado (Em Aberto)</span>
-                                                <span className="text-xs font-black text-red-600">{formatMoney(valorRolado)}</span>
-                                            </div>
-                                        </div>
-                                    )}
-                                    
-                                    {/* ALERTA DE PAGAMENTO PARCIAL */}
-                                    {!isPaga && valorPagoReal > 0 && (
-                                        <p className="text-[9px] font-black text-orange-500 mt-1 uppercase">Falta pagar: {formatMoney(saldoPendenteReal)}</p>
-                                    )}
+                                    {situacao && <span className={`text-[9px] font-black uppercase px-2 py-1 rounded shrink-0 ${situacao[1]}`}>{situacao[0]}</span>}
                                 </div>
+                                <p className="text-2xl font-black leading-none text-slate-900 mt-3">{formatMoney(f.total)}</p>
+                                {(f.pago > 0 || f.rolado > 0) && (
+                                    <p className="text-[10px] font-bold text-slate-600 mt-2">
+                                        Pago {formatMoney(f.pago)}
+                                        {f.rolado > 0 && ` · Passou para a próxima ${formatMoney(f.rolado)}`}
+                                        {!f.quitada && f.saldo > 0 && ` · Falta ${formatMoney(f.saldo)}`}
+                                    </p>
+                                )}
+                                <p className="text-[10px] font-bold text-slate-500 mt-1">
+                                    Em aberto no cartão, com as próximas parcelas: {formatMoney(divida)}
+                                    {p(cartao.limite) > 0 && ` · Limite livre: ${formatMoney(p(cartao.limite) - divida)}`}
+                                </p>
                             </div>
-                            
-                            {/* BOTÃO DE BAIXA */}
-                            {!isPaga && faturaTotal > 0 && (
-                                <div className="mb-3">
-                                    <button 
-                                        type="button" 
-                                        onClick={() => setInvoiceModal({ cardName: card.name, total: saldoPendenteSistema > 0 ? saldoPendenteSistema : faturaTotal })} 
-                                        className="w-full bg-black text-[#F8CC82] px-3 py-2 rounded-lg font-black uppercase text-[10px] shadow-md hover:bg-slate-800 transition-colors tracking-wider flex items-center justify-center gap-2"
-                                    >
-                                        <Icon name="check-circle" size={14} /> Dar Baixa na Fatura
-                                    </button>
-                                </div>
+
+                            {f.total > 0 && !f.quitada && (
+                                <button type="button" onClick={() => setPagando({ cartao, saldo: f.saldo })}
+                                    className="w-full mb-3 bg-slate-900 text-white px-3 py-2.5 rounded-lg font-black uppercase text-[11px] hover:bg-black flex items-center justify-center gap-2">
+                                    <Icon name="check-circle" size={14} /> Pagar fatura
+                                </button>
                             )}
 
-                            {/* EXTRATO DETALHADO COMPRA A COMPRA */}
-                            <div className="flex-1 flex flex-col">
-                                <h4 className="text-[9px] font-black uppercase text-slate-400 mb-2 flex items-center gap-1">
-                                    <Icon name="list" size={10} /> Extrato Detalhado
-                                </h4>
-                                
-                                {cardTxs.length > 0 ? (
-                                    <div className="max-h-64 overflow-y-auto pr-1 space-y-1.5 custom-scrollbar">
-                                        {cardTxs.map(tx => (
-                                            <div key={tx.id} className={`flex justify-between items-center p-2.5 rounded-lg border transition-colors ${tx.category === 'Fatura Rolada' ? 'bg-orange-50 border-orange-200 shadow-sm' : 'bg-slate-50 border-slate-100 hover:border-slate-300'}`}>
-                                                <div className="flex flex-col overflow-hidden mr-2">
-                                                    <span className={`text-[10px] font-black uppercase truncate ${tx.category === 'Fatura Rolada' ? 'text-orange-700' : 'text-slate-700'}`} title={tx.description}>
-                                                        {tx.description}
-                                                    </span>
-                                                    <div className="flex items-center gap-1 mt-0.5">
-                                                        <span className={`text-[8px] font-bold bg-white px-1 py-0.5 rounded border ${tx.category === 'Fatura Rolada' ? 'text-orange-500 border-orange-200' : 'text-slate-500 border-slate-200'}`}>
-                                                            {tx.date.split('-').reverse().join('/')}
-                                                        </span>
-                                                        <span className="text-[8px] text-slate-400 font-bold uppercase truncate">
-                                                            • {tx.category}
-                                                        </span>
-                                                    </div>
-                                                </div>
-                                                <div className="text-right whitespace-nowrap">
-                                                    <span className={`text-[11px] font-black tracking-tight ${tx.type === 'saida' ? 'text-red-500' : 'text-emerald-500'}`}>
-                                                        {tx.type === 'saida' ? '-' : '+'}{formatMoney(p(tx.amount))}
-                                                    </span>
-                                                    {tx.installments > 1 && (
-                                                        <span className="block text-[7px] text-slate-400 font-bold uppercase mt-0.5">Parcelado</span>
-                                                    )}
-                                                </div>
+                            {baixas.map(t => (
+                                <div key={t.id} className="flex items-center justify-between gap-2 text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-2 mb-2">
+                                    <span>Pago em {safeDateDisplay(t.date)}: {formatMoney(p(t.amount))}</span>
+                                    {t.baixaId && <button type="button" onClick={() => desfazer(t.baixaId)} className="font-black underline">Desfazer</button>}
+                                </div>
+                            ))}
+
+                            <h4 className="text-[10px] font-black uppercase text-slate-500 mb-2">Compras</h4>
+                            {f.compras.length === 0 ? <p className="text-[11px] font-bold text-slate-400 text-center p-4 bg-slate-50 rounded-lg border border-dashed border-slate-200">Nenhuma compra nesta fatura</p> : (
+                                <ul className="max-h-64 overflow-y-auto pr-1 space-y-1.5 custom-scrollbar">
+                                    {f.compras.map(t => (
+                                        <li key={t.id} className={`flex justify-between items-center gap-2 p-2.5 rounded-lg border ${t.category === 'Fatura Rolada' ? 'bg-orange-50 border-orange-200' : 'bg-slate-50 border-slate-100'}`}>
+                                            <div className="min-w-0">
+                                                <p className="text-[11px] font-black text-slate-700 truncate" title={t.description}>{t.description}</p>
+                                                <p className="text-[9px] font-bold text-slate-500 truncate">{safeDateDisplay(t.date)}{t.category ? ` · ${t.category}` : ''}</p>
                                             </div>
-                                        ))}
-                                    </div>
-                                ) : (
-                                    <div className="flex-1 flex items-center justify-center p-4 bg-slate-50 rounded-lg border border-dashed border-slate-200">
-                                        <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest text-center">Fatura<br/>Zerada</span>
-                                    </div>
-                                )}
-                            </div>
+                                            <span className={`text-[11px] font-black whitespace-nowrap ${t.type === 'entrada' ? 'text-emerald-600' : 'text-slate-800'}`}>{t.type === 'entrada' ? '-' : ''}{formatMoney(p(t.amount))}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
                         </div>
                     );
                 })}
-                
-                {cardStats.length === 0 && (
-                    <div className="col-span-full p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-                        <Icon name="credit-card" size={24} className="mx-auto text-slate-300 mb-2" />
-                        <p className="text-slate-500 font-black uppercase text-[11px]">Nenhum cartão cadastrado</p>
-                        <p className="text-slate-400 font-bold text-[9px] mt-1">Vá à aba Lançamentos para registar e usar os seus cartões de crédito.</p>
-                    </div>
-                )}
             </div>
+            {pagando && <PagarFatura {...pagando} mes={filterMonth} accounts={accounts} donoUid={donoUid} onClose={() => setPagando(null)} />}
         </div>
     );
 }

@@ -1,16 +1,17 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import { auth, db } from './firebase';
 import Icon from './components/Icon';
 import ConfirmarEmailMaster from './components/ConfirmarEmailMaster';
 import InstalarApp from './components/InstalarApp';
 import { carregarPermissoes, podeEntrarSemVerificar, ehMaster } from './utils/acesso';
-import { p, getLocalDateStr, getLocalMonthStr } from './utils/finance';
+import { p, getLocalDateStr, getLocalMonthStr, getTxMonth } from './utils/finance';
+import { faturasQuitadas, parcelarCompra, ehCartao } from './utils/cartao';
 import useFinanceiro from './hooks/useFinanceiro';
 import { LancarCaixaModal, LiquidacaoModal, reabrirCaixa } from './components/ModaisFinanceiros';
 
 // Telas que usam o seletor de mês do topo
-const ROTAS_COM_MES = ['lancamentos', 'vendas', 'a-receber', 'a-pagar', 'extrato', 'dre', 'resultados', 'relatorios', 'custos-rh'];
+const ROTAS_COM_MES = ['lancamentos', 'vendas', 'a-receber', 'a-pagar', 'cartoes', 'extrato', 'dre', 'resultados', 'relatorios', 'custos-rh'];
 
 // ==========================================
 // IMPORTAÇÕES DAS PÁGINAS E MÓDULOS
@@ -212,7 +213,7 @@ function App() {
   const [cmvSettings, setCmvSettings] = useState({ taxaDebito: 1.5, taxaCredito: 3.5 });
 
   // Estados de Formulários e Filtros
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalDateStr();
   const [txForm, setTxForm] = useState({
       desc: '', val: '', type: 'saida', acc: '', destAcc: '', cat: '', sup: '',
       date: todayStr, clearance: todayStr, status: 'pago', inst: 1, feeType: 'none', feePercent: 0, nf: ''
@@ -300,7 +301,9 @@ function App() {
       return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : dateStr;
   };
 
-  const getEffectiveStatus = (t) => t?.status || 'pendente';
+  // Compra no cartão fica paga quando a fatura dela é quitada
+  const quitadas = useMemo(() => faturasQuitadas(accounts, transactions), [accounts, transactions]);
+  const getEffectiveStatus = useCallback((t) => quitadas.has(`${t?.account}|${getTxMonth(t)}`) ? 'pago' : (t?.status || 'pendente'), [quitadas]);
 
   const uniqueDescriptions = useMemo(() => {
       const set = new Set((transactions || []).map(t => t.description).filter(Boolean));
@@ -316,27 +319,35 @@ function App() {
           const matchesCat = catFilter.length === 0 || catFilter.includes(t.category);
           return matchesSearch && matchesType && matchesStatus && matchesAcc && matchesCat;
       }).sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
-  }, [transactions, searchQuery, typeFilter, statusFilter, accFilter, catFilter]);
+  }, [transactions, searchQuery, typeFilter, statusFilter, accFilter, catFilter, getEffectiveStatus]);
 
   const handleSaveTx = async (e) => {
       if (e && e.preventDefault) e.preventDefault();
       if (!donoUid) return;
       const basePath = `artifacts/tribo-burger-financeiro/users/${donoUid}/transactions`;
-      const amountNum = parseFloat(String(txForm.val).replace(',', '.')) || 0;
+      const amountNum = p(txForm.val);
+      const contaTx = accounts.find(a => a.name === txForm.acc);
+      const noCartao = ehCartao(contaTx) && txForm.type !== 'transferencia';
       const payload = {
           description: txForm.desc, amount: amountNum, type: txForm.type,
           account: txForm.acc, destinationAccount: txForm.destAcc || '',
           category: txForm.cat, supplier: txForm.sup || '',
           date: txForm.date, clearanceDate: txForm.clearance || txForm.date,
-          status: txForm.status, installments: Number(txForm.inst) || 1,
+          status: noCartao ? 'pendente' : txForm.status, installments: Number(txForm.inst) || 1,
           feeType: txForm.feeType || 'none', feePercent: Number(txForm.feePercent) || 0,
           nf: txForm.nf || '', updatedAt: new Date().toISOString()
       };
       try {
           if (txForm.id) await db.doc(`${basePath}/${txForm.id}`).update(payload);
-          else await db.collection(basePath).add({ ...payload, createdAt: new Date().toISOString() });
+          else {
+              const lote = db.batch();
+              const createdAt = new Date().toISOString();
+              parcelarCompra(payload, noCartao ? txForm.inst : 1, contaTx)
+                  .forEach(t => lote.set(db.collection(basePath).doc(), { ...t, createdAt }));
+              await lote.commit();
+          }
           setTxForm({ desc: '', val: '', type: 'saida', acc: '', destAcc: '', cat: '', sup: '', date: todayStr, clearance: todayStr, status: 'pago', inst: 1, feeType: 'none', feePercent: 0, nf: '' });
-      } catch (err) { console.error("Erro ao gravar transação:", err); }
+      } catch (err) { console.error("Erro ao gravar transação:", err); alert("Erro ao gravar: " + err.message); }
   };
 
   const executeDelete = async (collectionName, id) => {
@@ -381,7 +392,7 @@ function App() {
   const modaisFinanceiros = (
       <>
           {caixaModal && <LancarCaixaModal dados={caixaModal} onClose={() => setCaixaModal(null)} donoUid={donoUid} paymentMethods={paymentMethods} accounts={accounts} />}
-          {liqTx && !liqTx.isInvoice && <LiquidacaoModal transacao={liqTx} onClose={() => setLiqTx(null)} donoUid={donoUid} accounts={accounts} />}
+          {liqTx && !liqTx.isInvoice && <LiquidacaoModal key={liqTx.id} transacao={liqTx} onClose={() => setLiqTx(null)} donoUid={donoUid} accounts={accounts} />}
       </>
   );
 

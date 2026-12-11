@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { db } from '../firebase';
+import { SemConta } from './ContasCartoes';
+import { ehCartao, vencimentoDaCompra } from '../utils/cartao';
 import { p, formatMoney, getLocalDateStr, calcularDataRecebimento } from '../utils/finance';
 
 const caminho = (donoUid, col) => `artifacts/tribo-burger-financeiro/users/${donoUid}/${col}`;
@@ -103,6 +105,7 @@ export function LancarCaixaModal({ dados, onClose, donoUid, paymentMethods, acco
                     </div>
                 ))}
 
+                {!accounts.some(a => a.type === 'corrente') && <SemConta />}
                 <div className="space-y-1">
                     <label className="font-black uppercase text-slate-400 ml-1 text-[10px]">Conta Destino</label>
                     <select className="w-full p-2.5 bg-white border border-slate-200 rounded-xl font-bold outline-none text-slate-800 focus:border-emerald-500" value={account} onChange={e => setAccount(e.target.value)}>
@@ -145,13 +148,18 @@ export function LiquidacaoModal({ transacao, onClose, donoUid, accounts }) {
         amount: String(transacao.amount || 0).replace('.', ','),
     });
     const [salvando, setSalvando] = useState(false);
+    const ehSaida = transacao.type === 'saida';
+    const opcoes = accounts.filter(a => ehSaida || !ehCartao(a));
+    // Pagar com cartão: vira compra na fatura, em vez de sair da conta agora
+    const cartao = accounts.find(a => a.name === form.account && ehCartao(a));
+    const vence = cartao ? vencimentoDaCompra(form.date, cartao) || form.date : '';
 
     const executar = async () => {
         if (!form.account) return alert('Selecione a conta.');
         setSalvando(true);
         try {
             await db.doc(`${caminho(donoUid, 'transactions')}/${transacao.id}`).update({
-                status: 'pago', clearanceDate: form.date, amount: p(form.amount), account: form.account,
+                status: cartao ? 'pendente' : 'pago', clearanceDate: cartao ? vence : form.date, amount: p(form.amount), account: form.account,
                 updatedAt: new Date().toISOString(),
             });
             onClose();
@@ -172,11 +180,13 @@ export function LiquidacaoModal({ transacao, onClose, donoUid, accounts }) {
                 <div className="space-y-3">
                     <div className="space-y-1"><label className="font-black uppercase text-slate-400 ml-1 text-[10px]">Data da Liquidação</label>
                         <input type="date" className={campo} value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></div>
-                    <div className="space-y-1"><label className="font-black uppercase text-slate-400 ml-1 text-[10px]">Conta / Cartão</label>
+                    <div className="space-y-1"><label className="font-black uppercase text-slate-400 ml-1 text-[10px]">{ehSaida ? 'Conta / Cartão' : 'Conta'}</label>
                         <select className={campo} value={form.account} onChange={e => setForm({ ...form, account: e.target.value })}>
                             <option value="">Selecione...</option>
-                            {accounts.map(a => <option key={a.id} value={a.name}>{a.name}</option>)}
-                        </select></div>
+                            {opcoes.map(a => <option key={a.id} value={a.name}>{a.name}</option>)}
+                        </select>
+                        {cartao && <p className="text-[11px] font-bold text-indigo-900 ml-1">Entra na fatura que vence em {dataBR(vence)}.</p>}</div>
+                    {accounts.length === 0 && <SemConta />}
                     <div className="space-y-1"><label className="font-black uppercase text-slate-400 ml-1 text-[10px]">Valor Final (R$)</label>
                         <input type="text" className="w-full p-2.5 bg-white border-2 border-slate-100 rounded-xl font-black text-lg text-center text-emerald-600 outline-none" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} /></div>
                 </div>

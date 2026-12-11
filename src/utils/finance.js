@@ -1,4 +1,8 @@
-export function p(v) { return parseFloat(String(v || 0).replace(',', '.')) || 0; }
+// Com vírgula, o ponto é separador de milhar: '1.234,56' = 1234.56
+export function p(v) {
+    const s = String(v || 0);
+    return parseFloat(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s) || 0;
+}
 
 export function formatMoney(v) { 
     return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0); 

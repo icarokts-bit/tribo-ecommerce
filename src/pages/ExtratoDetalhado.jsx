@@ -1,8 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import Icon from '../components/Icon';
 import { getTxMonth, p, formatMoney } from '../utils/finance';
+import { ehContaCartao } from '../utils/cartao';
 
-function ExtratoDetalhado({ transactions = [], filterMonth = '' }) {
+function ExtratoDetalhado({ transactions = [], accounts = [], filterMonth = '' }) {
     // Modo de visualização
     const [viewMode, setViewMode] = useState('desktop');
     
@@ -31,7 +32,7 @@ function ExtratoDetalhado({ transactions = [], filterMonth = '' }) {
             const cat = (t.category || '').toLowerCase();
             const desc = (t.description || '').toLowerCase();
             const ignorarKeywords = [
-                'baixa fatura', 'transferência', 'transferencia', 'tranferencia', 
+                'baixa fatura', 'fatura rolada', 'transferência', 'transferencia', 'tranferencia', 
                 'aplicação', 'aplicacao', 'resgate', 'saque', 'fundo de', 'fundo aluguel'
             ];
 
@@ -42,8 +43,7 @@ function ExtratoDetalhado({ transactions = [], filterMonth = '' }) {
             // 2. Filtro de Status (AGORA SINCRONIZADO COM O VISUAL DO CARTÃO)
             if (filtroStatus !== 'todos') {
                 const statusRaw = (t.status || 'pendente').toLowerCase().trim();
-                const contaNome = (t.account || t.card || '').toUpperCase();
-                const isCartao = contaNome.includes('CARTÃO') || contaNome.includes('CARTAO');
+                const isCartao = ehContaCartao(t.account || t.card, accounts);
                 
                 // Define se a transação é considerada paga (seja por status manual ou por ser cartão)
                 const isConsideradoPago = statusRaw === 'pago' || isCartao;
@@ -97,7 +97,7 @@ function ExtratoDetalhado({ transactions = [], filterMonth = '' }) {
         });
 
         return { agrupamento, totais, qtdTxs: txsFiltradas.length };
-    }, [transactions, filterMonth, filtroStatus, buscaTexto, dataInicio, dataFim]);
+    }, [transactions, accounts, filterMonth, filtroStatus, buscaTexto, dataInicio, dataFim]);
 
     // Função para formatar a data
     const formatarData = (dataString) => {
@@ -149,7 +149,7 @@ function ExtratoDetalhado({ transactions = [], filterMonth = '' }) {
                                     const contaNome = (t.account || t.card || '').toUpperCase();
                                     
                                     // Considera pago se o status for pago OU se for uma transação de Cartão de Crédito
-                                    const isCartao = contaNome.includes('CARTÃO') || contaNome.includes('CARTAO');
+                                    const isCartao = ehContaCartao(t.account || t.card, accounts);
                                     const isPago = statusRaw === 'pago' || isCartao;
                                     const displayStatus = isPago ? 'PAGO' : (t.status || 'PENDENTE').toUpperCase();
 
@@ -194,8 +194,7 @@ function ExtratoDetalhado({ transactions = [], filterMonth = '' }) {
                     <div className="divide-y divide-slate-100 p-2">
                         {dados.itens.map(t => {
                             const statusRaw = (t.status || 'pendente').toLowerCase().trim();
-                            const contaNome = (t.account || t.card || '').toUpperCase();
-                            const isCartao = contaNome.includes('CARTÃO') || contaNome.includes('CARTAO');
+                            const isCartao = ehContaCartao(t.account || t.card, accounts);
                             const isPago = statusRaw === 'pago' || isCartao;
                             const displayStatus = isPago ? 'PAGO' : (t.status || 'PENDENTE').toUpperCase();
 

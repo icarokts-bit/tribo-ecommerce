@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Icon from '../components/Icon';
 import { getTxMonth, isInvoicePayment, formatMoney as utilFormatMoney } from '../utils/finance';
+import { ehContaCartao } from '../utils/cartao';
 
 // Função para limpar os IDs do banco de dados caso o nome original não seja passado
 const formatMethodName = (id, name) => {
@@ -28,6 +29,7 @@ function RelatorioUnificado({
     calcItemCost = () => 0, 
     calcComboCost = () => 0, 
     transactions = [], 
+    accounts = [], 
     filterMonth = '', 
     paymentMethods = [] 
 }) {
@@ -159,8 +161,7 @@ function RelatorioUnificado({
                 if (t.category === 'Baixa Fatura' || t.category === 'Transferência') return;
 
                 const statusRaw = (t.status || 'pendente').toLowerCase().trim();
-                const contaNome = (t.account || t.card || '').toUpperCase();
-                const isCartao = contaNome.includes('CARTÃO') || contaNome.includes('CARTAO');
+                const isCartao = ehContaCartao(t.account || t.card, accounts);
                 const isPago = statusRaw === 'pago' || isCartao;
 
                 if (t.type === 'entrada' && isPago) {
@@ -201,8 +202,7 @@ function RelatorioUnificado({
                 if (c === 'baixa fatura' || c === 'transferência' || c === 'transferencia') return;
                 
                 const statusRaw = (t.status || 'pendente').toLowerCase().trim();
-                const contaNome = (t.account || t.card || '').toUpperCase();
-                const isCartao = contaNome.includes('CARTÃO') || contaNome.includes('CARTAO');
+                const isCartao = ehContaCartao(t.account || t.card, accounts);
                 const isPago = statusRaw === 'pago' || isCartao;
 
                 if (apenasLiquidados) {

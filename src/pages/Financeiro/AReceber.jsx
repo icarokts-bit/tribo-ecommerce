@@ -1,12 +1,14 @@
 import React from 'react';
 import Icon from '../../components/Icon';
 import { p, formatMoney, getTxMonth } from '../../utils/finance';
+import { ehContaCartao } from '../../utils/cartao';
 
-function AReceber({ transactions, filterMonth, getEffectiveStatus, openLiquidation }) {
+function AReceber({ transactions, accounts = [], filterMonth, getEffectiveStatus, openLiquidation }) {
     
     // 1. Filtra as transações de ENTRADA que estão PENDENTES no mês filtrado
     const pendingTxs = transactions.filter(t => 
         t.type === 'entrada' && 
+        !ehContaCartao(t.account, accounts) && // estorno no cartão abate a fatura
         getTxMonth(t) === filterMonth && 
         getEffectiveStatus(t) !== 'pago'
     );

@@ -1,5 +1,8 @@
 import React, { useMemo, useEffect } from 'react';
 import Icon from '../../components/Icon';
+import { SemConta } from '../../components/ContasCartoes';
+import { ehCartao, vencimentoDaCompra, parcelarCompra } from '../../utils/cartao';
+import { p } from '../../utils/finance';
 
 export default function DashboardFin({
     txForm, setTxForm, uniqueDescriptions, accounts, categories, suppliers, cmvSettings,
@@ -29,6 +32,15 @@ export default function DashboardFin({
         return selectedAcc && selectedAcc.type === 'cartao';
     }, [txForm.acc, accounts, txForm.type]);
 
+    // Compra no cartão: o vencimento é o da fatura em que ela cai (dá para ajustar à mão)
+    const comVencimento = (novo) => {
+        const vence = novo.type === 'transferencia' ? '' : vencimentoDaCompra(novo.date, accounts?.find(a => a.name === novo.acc));
+        return vence ? { ...novo, clearance: vence } : novo;
+    };
+    const contasSemCartao = accounts?.filter(a => !ehCartao(a));
+    const parcelas = isCreditCardSelected && !txForm.id && Number(txForm.inst) > 1 && p(txForm.val) > 0 && txForm.clearance
+        ? parcelarCompra({ amount: txForm.val, clearanceDate: txForm.clearance }, txForm.inst) : null;
+
     // Quando não é cartão (ou se mudou para transferência), reseta as parcelas para 1
     useEffect(() => {
         if (!isCreditCardSelected && txForm.inst > 1) {
@@ -45,12 +57,14 @@ export default function DashboardFin({
                 
                 <div className="flex gap-1 bg-slate-100 p-1 rounded-lg">
                     {['entrada','saida','transferencia'].map(t => (
-                        <button key={t} type="button" onClick={() => setTxForm({...txForm, type: t, feeType:'none', feePercent:0, inst: 1})} 
+                        <button key={t} type="button" onClick={() => setTxForm(comVencimento({...txForm, type: t, feeType:'none', feePercent:0, inst: 1, acc: t === 'transferencia' && isCreditCardSelected ? '' : txForm.acc}))} 
                             className={`flex-1 py-1.5 rounded-md text-[10px] font-black transition-all ${txForm.type===t ? 'bg-white border-[3px] border-black text-black' : 'text-slate-400 hover:text-slate-600'}`}>
                             {t === 'entrada' ? 'Entrada' : t === 'saida' ? 'Saída' : 'Transferência'}
                         </button>
                     ))}
                 </div>
+
+                {accounts?.length === 0 && <SemConta />}
 
                 <div className="grid grid-cols-3 gap-2">
                     <div className="col-span-2">
@@ -75,9 +89,9 @@ export default function DashboardFin({
                             {txForm.type === 'transferencia' ? 'Conta Origem' : 'Conta'}
                         </label>
                         <select className="w-full p-2 bg-white border border-slate-200 rounded-md font-black text-slate-900 outline-none focus:border-slate-400" 
-                            value={txForm.acc} onChange={e=>setTxForm({...txForm, acc: e.target.value})}>
+                            value={txForm.acc} onChange={e=>setTxForm(comVencimento({...txForm, acc: e.target.value}))}>
                             <option value="">Escolha...</option>
-                            {accounts?.map(a=><option key={a.id} value={a.name}>{a.name}</option>)}
+                            {(txForm.type === 'transferencia' ? contasSemCartao : accounts)?.map(a=><option key={a.id} value={a.name}>{a.name}</option>)}
                         </select>
                     </div>
                     <div>
@@ -96,7 +110,7 @@ export default function DashboardFin({
                             <input type="number" min="1" 
                                 className={`w-full p-2 border rounded-md font-black text-slate-700 outline-none focus:border-slate-400 disabled:bg-slate-100 disabled:text-slate-400 transition-colors ${isCreditCardSelected ? 'bg-indigo-50 border-indigo-200 focus:border-indigo-400' : 'bg-white border-slate-200'}`} 
                                 value={txForm.inst} onChange={e=>setTxForm({...txForm, inst: e.target.value})} 
-                                disabled={!isCreditCardSelected} 
+                                disabled={!isCreditCardSelected || !!txForm.id} 
                                 title={isCreditCardSelected ? "Introduza a quantidade de parcelas" : "Selecione um cartão de crédito para ativar as parcelas"}
                             />
                         </div>
@@ -110,7 +124,7 @@ export default function DashboardFin({
                             <select className="w-full p-2 bg-white border border-slate-200 rounded-md font-black text-slate-900 outline-none focus:border-slate-400" 
                                 value={txForm.destAcc} onChange={e=>setTxForm({...txForm, destAcc: e.target.value})}>
                                 <option value="">Escolha...</option>
-                                {accounts?.map(a=><option key={a.id} value={a.name}>{a.name}</option>)}
+                                {contasSemCartao?.map(a=><option key={a.id} value={a.name}>{a.name}</option>)}
                             </select>
                         </div>
                     ) : (
@@ -160,21 +174,28 @@ export default function DashboardFin({
                     <div>
                         <label className="text-slate-400 block font-black text-[10px] mb-0.5 ml-1">Data Lanç.</label>
                         <input type="date" className="w-full p-2 bg-white border border-slate-200 rounded-md font-black text-slate-700 outline-none focus:border-slate-400" 
-                            value={txForm.date} onChange={e=>setTxForm({...txForm, date: e.target.value})} />
+                            value={txForm.date} onChange={e=>setTxForm(comVencimento({...txForm, date: e.target.value}))} />
                     </div>
                     <div>
-                        <label className="text-slate-400 block font-black text-[10px] mb-0.5 ml-1">Vencimento</label>
+                        <label className="text-slate-400 block font-black text-[10px] mb-0.5 ml-1">{isCreditCardSelected ? 'Vence na fatura de' : 'Vencimento'}</label>
                         <input type="date" className={`w-full p-2 bg-white border rounded-md font-black text-slate-700 outline-none transition-all ${txForm.acc && txForm.acc.toUpperCase().includes('C6') ? 'border-indigo-400 bg-indigo-50/30' : 'border-slate-200 focus:border-slate-400'}`}
                             value={txForm.clearance} onChange={e=>setTxForm({...txForm, clearance: e.target.value})} />
                     </div>
                 </div>
                 
+                {isCreditCardSelected ? (
+                    <p className="text-[11px] font-bold text-indigo-900 bg-indigo-50 border border-indigo-200 rounded-md p-2.5">
+                        {parcelas && <span className="block">{parcelas.length}x de {formatMoney(parcelas[1].amount)}{parcelas[0].amount !== parcelas[1].amount && ` (a primeira, ${formatMoney(parcelas[0].amount)})`}, uma por fatura.</span>}
+                        Só sai da conta quando você pagar a fatura, em Faturas (Cartões).
+                    </p>
+                ) : (
                 <div className="flex gap-2 mt-3">
                     <button type="button" onClick={()=>setTxForm({...txForm, status: 'pago'})} 
                         className={`flex-1 p-2.5 rounded-md font-black transition-all ${txForm.status==='pago'?'bg-[#22c55e] text-white border-[3px] border-transparent':'bg-white text-slate-400 border-[3px] border-slate-100 hover:border-slate-200'}`}>Pago</button>
                     <button type="button" onClick={()=>setTxForm({...txForm, status: 'pendente'})} 
                         className={`flex-1 p-2.5 rounded-md font-black transition-all ${txForm.status==='pendente'?'bg-[#f97316] text-white border-[3px] border-transparent':'bg-white text-slate-400 border-[3px] border-slate-100 hover:border-slate-200'}`}>Pendente</button>
                 </div>
+                )}
                 
                 <button className="w-full bg-black text-[#F8CC82] p-3 rounded-md font-black text-[11px] mt-2 hover:bg-slate-900 transition-all border-[3px] border-black">Gravar Movimentação</button>
             </form>
@@ -252,7 +273,7 @@ export default function DashboardFin({
                                     <p className="font-black text-slate-800">{formatMoney(t.amount)}</p>
                                     <div className="flex gap-1 items-center">
                                         <button type="button" onClick={() => {
-                                            setTxForm({ desc: t.description || '', val: t.amount?.toString() || '', type: t.type, acc: t.account || '', destAcc: t.destinationAccount || '', cat: t.category || '', sup: t.supplier || '', date: t.date || '', clearance: t.clearanceDate || '', status: t.status, inst: t.installments || 1, feeType: t.feeType || 'none', feePercent: t.feePercent || 0, nf: t.nf || '' });
+                                            setTxForm({ desc: t.description || '', val: t.amount?.toString() || '', type: t.type, acc: t.account || '', destAcc: t.destinationAccount || '', cat: t.category || '', sup: t.supplier || '', date: t.date || '', clearance: t.clearanceDate || '', status: t.status, inst: 1, feeType: t.feeType || 'none', feePercent: t.feePercent || 0, nf: t.nf || '' });
                                             window.scrollTo({ top: 0, behavior: 'smooth' });
                                         }} className="text-amber-500 font-black text-[8px] bg-slate-100 px-2 py-1.5 rounded hover:bg-amber-100 transition-all">Duplicar</button>
                                         <button type="button" onClick={()=>{setTxForm({id:t.id, desc:t.description||'', val:t.amount?.toString()||'', type:t.type, acc:t.account||'', destAcc:t.destinationAccount||'', cat:t.category||'', sup:t.supplier||'', date:t.date||'', clearance:t.clearanceDate||'', status:t.status, inst:t.installments || 1, feeType: t.feeType || 'none', feePercent: t.feePercent || 0, nf: t.nf || ''}); window.scrollTo({top:0, behavior:'smooth'});}} className="text-blue-500 font-black text-[8px] bg-slate-100 px-2 py-1.5 rounded hover:bg-blue-100">Editar</button>

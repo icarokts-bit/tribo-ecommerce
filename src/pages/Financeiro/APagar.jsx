@@ -1,88 +1,31 @@
 import React from 'react';
 import Icon from '../../components/Icon';
 import { p, formatMoney, getTxMonth } from '../../utils/finance';
+import { ehCartao, lerFatura, TOLERANCIA } from '../../utils/cartao';
 
 function APagar({ transactions, accounts, filterMonth, getEffectiveStatus, openLiquidation }) {
     
-    // 1. Identifica quais contas são Cartões de Crédito
-    const nomesCartoes = accounts.filter(a => a.type === 'cartao').map(a => a.name);
+    // 1. O que foi comprado no cartão aparece como uma fatura só; o resto, conta a conta
+    const cartoes = accounts.filter(ehCartao);
+    const nomesCartoes = cartoes.map(a => a.name);
 
-    // 2. Separa as transações normais das faturas consolidadas
-    const txsNormais = [];
-    const cartoesConsolidados = {};
+    const txsNormais = transactions
+        .filter(t => t.type === 'saida' && !nomesCartoes.includes(t.account) && getTxMonth(t) === filterMonth && getEffectiveStatus(t) !== 'pago')
+        .map(t => ({ ...t, amount: p(t.amount) - p(t.valorPago), originalAmount: p(t.amount) }))
+        .filter(t => t.amount > 0);
 
-    // Inicializa o objeto de cartões para evitar erros
-    nomesCartoes.forEach(c => {
-        cartoesConsolidados[c] = { total: 0, pago: 0, date: null };
-    });
-
-    // 3. Processa TODAS as transações (não apenas as do mês de emissão, mas as que VENCEM no mês ou ROLAM para o mês)
-    transactions.forEach(t => {
-        const txMonth = getTxMonth(t); // Mês de lançamento (compra)
-        const clearanceMonth = t.clearanceDate ? t.clearanceDate.substring(0, 7) : txMonth; // Mês de Vencimento
-        const isBaixaFatura = t.category && (t.category.toLowerCase() === 'baixa fatura' || t.category.toLowerCase().includes('pagamento de fatura'));
-        const isRolagem = t.category && (t.category.toLowerCase() === 'saldo rolado' || t.category.toLowerCase() === 'fatura rolada');
-
-        // LÓGICA DO CARTÃO DE CRÉDITO
-        if (isBaixaFatura) {
-            // Se for baixa (pagamento) de fatura e bater com o mês de filtro
-            if (t.type === 'entrada' && (t.billingMonth === filterMonth || clearanceMonth === filterMonth)) {
-                const linkedCard = nomesCartoes.find(c => t.account === c || (t.description && t.description.toUpperCase().includes(c.toUpperCase())));
-                if (linkedCard) cartoesConsolidados[linkedCard].pago += p(t.amount);
-            }
-        } 
-        else if (nomesCartoes.includes(t.account)) {
-            // É uma despesa no cartão de crédito (compra)
-            if (t.type === 'saida') {
-                // Soma a fatura se a compra foi no mês de filtro OU se foi um Saldo Rolado que vence no mês do filtro
-                if (txMonth === filterMonth || (isRolagem && clearanceMonth === filterMonth)) {
-                    cartoesConsolidados[t.account].total += p(t.amount);
-                    
-                    if (!cartoesConsolidados[t.account].date || (t.clearanceDate && t.clearanceDate > cartoesConsolidados[t.account].date)) {
-                        cartoesConsolidados[t.account].date = t.clearanceDate || t.date;
-                    }
-                }
-            }
-        } 
-        else {
-            // Se for conta corrente normal e do mês ativo, entra na lista de despesas normais
-            if (t.type === 'saida' && txMonth === filterMonth) {
-                if (getEffectiveStatus(t) !== 'pago') {
-                    const valorTotal = p(t.amount);
-                    const valorJaPago = p(t.valorPago || 0);
-                    const restante = valorTotal - valorJaPago;
-                    
-                    if (restante > 0) {
-                        txsNormais.push({ 
-                            ...t, 
-                            amount: restante, 
-                            originalAmount: valorTotal 
-                        });
-                    }
-                }
-            }
-        }
-    });
-
-    // 4. Cria os "Itens Virtuais" representando o saldo devedor exato da fatura
-    const faturas = [];
-    Object.keys(cartoesConsolidados).forEach(nomeCartao => {
-        const { total, pago, date } = cartoesConsolidados[nomeCartao];
-        const saldoDevedor = total - pago;
-        
-        // Só inclui a fatura na aba "A Vencer" se o saldo devedor for maior que zero (5 cêntimos de tolerância)
-        if (saldoDevedor > 0.05) {
-            faturas.push({
-                id: `fatura-${nomeCartao}-${filterMonth}`,
-                description: `FATURA - ${nomeCartao}`,
-                category: 'Fatura de Cartão',
-                account: nomeCartao,
-                amount: saldoDevedor, 
-                clearanceDate: date || `${filterMonth}-10`, // Padrão dia 10 se não tiver data
-                isInvoice: true 
-            });
-        }
-    });
+    // 2. Itens virtuais com o saldo devedor de cada fatura
+    const faturas = cartoes.map(cartao => ({ cartao, f: lerFatura(cartao, transactions, filterMonth) }))
+        .filter(({ f }) => f.saldo > TOLERANCIA)
+        .map(({ cartao, f }) => ({
+            id: `fatura-${cartao.id}-${filterMonth}`,
+            description: `FATURA - ${cartao.name}`,
+            category: 'Fatura de Cartão',
+            account: cartao.name,
+            amount: f.saldo,
+            clearanceDate: f.vencimento,
+            isInvoice: true,
+        }));
 
     // 5. Junta as transações normais com as faturas consolidadas
     const todasPendencias = [...txsNormais, ...faturas];

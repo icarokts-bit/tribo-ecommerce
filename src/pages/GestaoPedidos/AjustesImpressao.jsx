@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import firebase from 'firebase/compat/app';
 import { db } from '../../firebase';
+import { useSearchParams } from 'react-router-dom';
 import Icon from '../../components/Icon';
+import ContasCartoes from '../../components/ContasCartoes';
 
 const IMAGEM_PADRAO_PROJETOS = "https://images.unsplash.com/photo-1631541909061-71e349d1f203?auto=format&fit=crop&w=600&q=80";
 
@@ -10,10 +12,11 @@ const LINKS_RESERVADOS = ['login', 'admin', 'assets', 'api'];
 
 const limparLink = (texto) => texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '');
 
-export default function GestaoDelivery({ user, permissoes, donoUid: propDonoUid }) {
+export default function GestaoDelivery({ user, permissoes, donoUid: propDonoUid, accounts, transactions }) {
     const donoUid = propDonoUid || permissoes?.donoUid || user?.uid;
 
-    const [abaAtiva, setAbaAtiva] = useState('personalizar');
+    const [params] = useSearchParams();
+    const [abaAtiva, setAbaAtiva] = useState(params.get('aba') || 'personalizar');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [mensagemSucesso, setMensagemSucesso] = useState('');
@@ -631,9 +634,11 @@ export default function GestaoDelivery({ user, permissoes, donoUid: propDonoUid 
                     {/* ========================================================= */}
                     {/* ABA: DADOS FINANCEIROS                                    */}
                     {/* ========================================================= */}
+                    {abaAtiva === 'financeiro' && <ContasCartoes donoUid={donoUid} accounts={accounts} transactions={transactions} />}
                     {abaAtiva === 'financeiro' && (
                         <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
                             <h3 className="font-black text-sm uppercase text-slate-800">Configuração de Recebimento (PIX)</h3>
+                            <p className="text-xs text-slate-500">Para guardar a chave PIX, use o botão Salvar Alterações do menu ao lado.</p>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
                                     <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Chave PIX da Loja</label>
