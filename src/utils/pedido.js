@@ -8,6 +8,8 @@ export const ETAPAS = [
     { id: 'concluido', nome: 'Entregue', aceitos: ['concluido', 'finalizado', 'entregue', 'delivered', 'completed'] },
 ];
 
+export const FORMAS_PAGAMENTO = ['PIX', 'Cartão de Crédito', 'Cartão de Débito', 'Boleto', 'Dinheiro'];
+
 const ENTREGAS = { Retirada: 'Retirada na loja', PAC: 'Correios PAC', SEDEX: 'Correios SEDEX', Jadlog: 'Transportadora Jadlog', Motoboy: 'Entrega local / Motoboy' };
 
 const primeiro = (...v) => String(v.find(x => String(x ?? '').trim()) ?? '').trim();

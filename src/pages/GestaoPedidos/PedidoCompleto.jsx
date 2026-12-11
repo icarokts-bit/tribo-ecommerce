@@ -6,7 +6,7 @@ import ItensDoPedido from '../../components/ItensDoPedido';
 import { formatMoney } from '../../utils/finance';
 import { ilustrarItens } from '../../utils/itensPedido';
 import { formatarTelefone, perfilDaLoja } from '../../utils/loja';
-import { ETAPAS, dadosDoPedido } from '../../utils/pedido';
+import { ETAPAS, FORMAS_PAGAMENTO, dadosDoPedido } from '../../utils/pedido';
 import FolhaPedido from './FolhaPedido';
 
 const btn = 'px-4 py-2.5 rounded-xl font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
@@ -192,7 +192,14 @@ export default function PedidoCompleto({ pedido, catalogo, pecas, donoUid, onVol
                     </Cartao>
 
                     <Cartao titulo="Pagamento" acao={<span className={`px-2.5 py-1 rounded-lg text-sm font-bold ${d.pago ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>{d.pago ? 'Pago' : 'A receber'}</span>}>
-                        <Campo rotulo="Forma de pagamento" vazio="Não definida">{d.pagamento}</Campo>
+                        <label className="block">
+                            <span className="block text-sm text-slate-500 mb-1">Forma de pagamento</span>
+                            <select value={d.pagamento} onChange={e => onSalvar({ paymentMethod: e.target.value, formaPagamento: e.target.value, pagamento: e.target.value })}
+                                className={`w-full p-2.5 bg-white border rounded-xl text-base font-bold outline-none focus:border-slate-900 ${d.pagamento ? 'border-slate-300 text-slate-900' : 'border-amber-400 text-amber-700'}`}>
+                                <option value="">Não definida</option>
+                                {[...new Set([...FORMAS_PAGAMENTO, d.pagamento])].filter(Boolean).map(f => <option key={f} value={f}>{f}</option>)}
+                            </select>
+                        </label>
                         {d.pago && d.pagoEm && <Campo rotulo="Recebido em">{quando(d.pagoEm)}</Campo>}
                         {d.pago
                             ? <button type="button" onClick={() => onSalvar({ pago: false, pagoEm: null })} className="text-sm font-bold text-slate-600 hover:underline cursor-pointer">Desfazer pagamento</button>
