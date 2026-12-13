@@ -34,6 +34,7 @@ export const PECA_VAZIA = {
     frete: '',                                 // R$ por venda, pago pela loja
     margemPerc: '',                            // vazio = lucro desejado da configuração
     canalId: 'loja', precoVenda: '',
+    atacado: [],                               // [{ qtd: 'a partir de', preco }] preço por peça
 };
 
 // Estoque guarda o preço do kg/litro para g/ml. Valores até R$ 1 são tratados como preço
@@ -143,6 +144,37 @@ export function resultadoVenda(preco, custo, canal, config) {
     const imposto = p * (num(config.impostoPerc) / 100);
     const lucro = p - custo - taxas - imposto;
     return { taxas, imposto, lucro, margem: p > 0 ? (lucro / p) * 100 : 0 };
+}
+
+// Preço por quantidade (atacado). Só valem as faixas completas, da menor quantidade para a maior.
+export const faixasDaPeca = (peca) => (peca?.atacado || [])
+    .map(f => ({ qtd: Math.floor(num(f.qtd)), preco: Math.round(num(f.preco) * 100) / 100 }))
+    .filter(f => f.qtd >= 2 && f.preco > 0)
+    .sort((a, b) => a.qtd - b.qtd);
+
+/** Preço de UMA peça para quem leva qtd: a maior faixa alcançada, senão o preço normal. */
+export function precoNaQuantidade(peca, qtd) {
+    const faixa = faixasDaPeca(peca).filter(f => qtd >= f.qtd).pop();
+    return faixa ? faixa.preco : num(peca?.precoSalvo);
+}
+
+/** Sugestão: 5% a menos a partir de 5 peças, 10% a partir de 10 e 15% a partir de 30. */
+export const faixasSugeridas = (preco) => [[5, 5], [10, 10], [30, 15]]
+    .map(([qtd, desconto]) => ({ qtd: String(qtd), preco: (Math.floor(preco * (100 - desconto) + 1e-6) / 100).toFixed(2).replace('.', ',') }));
+
+/** Tabela para o cliente: [{ rotulo: '5 a 9 peças', preco }]. Vazia quando não há atacado. */
+export function tabelaAtacado(precoNormal, faixas) {
+    const lista = [];
+    faixas.forEach(f => {
+        if (lista.length && lista[lista.length - 1].de === f.qtd) lista.pop(); // mesma quantidade: vale a última
+        lista.push({ de: f.qtd, preco: f.preco });
+    });
+    if (!lista.length) return [];
+    return [{ de: 1, preco: num(precoNormal) }, ...lista].map((f, i, l) => {
+        const ate = i + 1 < l.length ? l[i + 1].de - 1 : null;
+        const rotulo = ate === null ? `${f.de} ou mais` : ate === f.de ? `${f.de} ${f.de === 1 ? 'peça' : 'peças'}` : `${f.de} a ${ate} peças`;
+        return { de: f.de, ate, rotulo, preco: f.preco };
+    });
 }
 
 /** Ficha no formato da tela Custos de Produtos, para a peça aparecer em "Importar" no Catálogo. */

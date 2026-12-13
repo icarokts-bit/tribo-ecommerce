@@ -116,3 +116,16 @@ test('várias mesas em arquivos separados: soma o tempo e junta filamentos iguai
 test('num entende milhar e decimal brasileiros', () => {
     assert.deepEqual(['4.000', '1.234,56', '12.5', '0.950', '0,30', ''].map(num), [4000, 1234.56, 12.5, 0.95, 0.3, 0]);
 });
+
+test('preço de atacado pela quantidade', async () => {
+    const { precoNaQuantidade, faixasDaPeca, faixasSugeridas, tabelaAtacado } = await import('./custos3d.js');
+    const p = { precoSalvo: 3.99, atacado: [{ qtd: '30', preco: '3,39' }, { qtd: '5', preco: '3,79' }, { qtd: '', preco: '1' }, { qtd: '10', preco: '3,59' }] };
+    assert.deepEqual([1, 4, 5, 9, 10, 29, 30, 500].map(q => precoNaQuantidade(p, q)), [3.99, 3.99, 3.79, 3.79, 3.59, 3.59, 3.39, 3.39]);
+    assert.equal(faixasDaPeca(p).length, 3);
+    assert.equal(precoNaQuantidade({ precoSalvo: 10 }, 50), 10);
+    assert.deepEqual(faixasSugeridas(3.99), [{ qtd: '5', preco: '3,79' }, { qtd: '10', preco: '3,59' }, { qtd: '30', preco: '3,39' }]);
+    assert.deepEqual(faixasSugeridas(10).map(f => f.preco), ['9,50', '9,00', '8,50']);
+    assert.deepEqual(tabelaAtacado(3.99, faixasDaPeca(p)).map(f => [f.rotulo, f.preco]), [['1 a 4 peças', 3.99], ['5 a 9 peças', 3.79], ['10 a 29 peças', 3.59], ['30 ou mais', 3.39]]);
+    assert.deepEqual(tabelaAtacado(5, faixasDaPeca({ atacado: [{ qtd: 2, preco: 4 }] })).map(f => f.rotulo), ['1 peça', '2 ou mais']);
+    assert.deepEqual(tabelaAtacado(5, []), []);
+});

@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../../components/Icon';
 import { formatMoney } from '../../utils/finance';
-import { num, calcularPeca, precoSugerido, canalComFrete, margemDaPeca, resultadoVenda, PECA_VAZIA } from '../../utils/custos3d';
+import { num, calcularPeca, precoSugerido, canalComFrete, margemDaPeca, resultadoVenda, faixasSugeridas, PECA_VAZIA } from '../../utils/custos3d';
 import { lerArquivosFatiador } from '../../utils/lerFatiador';
 import { lerPecas, desenharPeca, tamanhoPeca } from '../../utils/desenhoPeca';
 import { reduzirFoto } from '../../utils/foto';
@@ -53,6 +53,8 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
     const sugerido = sugerir(canal);
     const preco = num(form.precoVenda) || sugerido || 0;
     const venda = resultadoVenda(preco, calc.total, canalComFrete(canal, form), config);
+    const atacado = form.atacado || [];
+    const qtdsRepetidas = atacado.map(f => Math.floor(num(f.qtd))).filter((q, i, l) => q >= 2 && l.indexOf(q) !== i);
 
     const mostrarDesenho = (lista, nova) => {
         const p = lista[nova.peca];
@@ -344,6 +346,50 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
                             </div>
                         )}
                     </section>
+                )}
+
+                {pronto && preco > 0 && (
+                    <Bloco titulo="Preço no atacado" acao={atacado.length > 0 && <button type="button" onClick={() => addLinha('atacado', { qtd: '', preco: '' })} className={linkAdicionar}>+ Outra faixa</button>}>
+                        {!atacado.length ? (
+                            <>
+                                <p className="text-xs text-slate-600">Preço menor para quem leva mais peças. No orçamento, o valor muda sozinho conforme a quantidade.</p>
+                                <div className="flex flex-wrap gap-2">
+                                    <button type="button" onClick={() => set('atacado')(faixasSugeridas(preco))} className={btnSecundario}>Sugerir 5, 10 e 30 peças</button>
+                                    <button type="button" onClick={() => addLinha('atacado', { qtd: '', preco: '' })} className={btnSecundario}>Criar faixa</button>
+                                </div>
+                            </>
+                        ) : (
+                            <>
+                                <div className="space-y-3">
+                                    {atacado.map((f, i) => {
+                                        const valor = num(f.preco);
+                                        const r = resultadoVenda(valor, calc.total, canalComFrete(canal, form), config);
+                                        const desconto = preco > 0 ? (1 - valor / preco) * 100 : 0;
+                                        return (
+                                            <div key={i} className="space-y-1">
+                                                <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                                                    <span className="shrink-0">A partir de</span>
+                                                    <div className="w-16 shrink-0"><Numero aria-label={`Faixa ${i + 1}: a partir de quantas peças`} inputMode="numeric" value={f.qtd} onChange={v => setLinha('atacado', i, { qtd: v })} /></div>
+                                                    <span className="shrink-0">peças, R$</span>
+                                                    <div className="flex-1 min-w-16"><Numero aria-label={`Faixa ${i + 1}: preço por peça`} value={f.preco} onChange={v => setLinha('atacado', i, { preco: v })} /></div>
+                                                    <button type="button" aria-label={`Remover faixa ${i + 1}`} onClick={() => delLinha('atacado', i)} className="p-2 text-slate-400 hover:text-red-600 cursor-pointer"><Icon name="trash" size={16} /></button>
+                                                </div>
+                                                {valor > 0 && (
+                                                    <p className={`text-xs font-bold tabular-nums ${r.lucro > 0 ? 'text-slate-500' : 'text-red-700'}`}>
+                                                        {desconto >= 0.05 ? `${desconto.toFixed(1).replace('.', ',')}% a menos` : desconto <= -0.05 ? 'Mais caro que o preço normal' : 'Igual ao preço normal'}
+                                                        {' · '}{r.lucro > 0 ? 'lucro' : 'prejuízo'} de {formatMoney(Math.abs(r.lucro))} por peça ({r.margem.toFixed(1).replace('.', ',')}%)
+                                                    </p>
+                                                )}
+                                                {f.qtd !== '' && Math.floor(num(f.qtd)) < 2 && <p className="text-xs font-bold text-amber-800">A faixa começa em 2 peças ou mais.</p>}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                                {qtdsRepetidas.length > 0 && <p className="text-xs font-bold text-amber-800">Há duas faixas a partir de {qtdsRepetidas[0]} peças. Deixe só uma.</p>}
+                                <p className="text-xs text-slate-500">Até a primeira faixa vale o preço normal ({formatMoney(preco)}).</p>
+                            </>
+                        )}
+                    </Bloco>
                 )}
 
                 {aviso?.erro && avisoEl}

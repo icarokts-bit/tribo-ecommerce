@@ -48,6 +48,21 @@ export default function FolhaOrcamento({ loja, numero, cliente, linhas, total, e
                                     </div>
                                 </div>
                             )}
+                            {l.faixas?.length > 0 && (
+                                <div>
+                                    <span className="block text-xs font-bold text-slate-600 mb-1">Preço por quantidade</span>
+                                    <div className="flex flex-wrap gap-2">
+                                        {l.faixas.map(f => {
+                                            const aqui = l.qtd >= f.de && (f.ate === null || l.qtd <= f.ate);
+                                            return (
+                                                <span key={f.de} className="rounded-lg border px-2.5 py-1 text-xs tabular-nums" style={aqui ? { borderColor: cor, backgroundColor: suave } : { borderColor: '#e2e8f0' }}>
+                                                    <span className="text-slate-600">{f.rotulo}</span> <strong className="font-black">{formatMoney(f.preco)}</strong>
+                                                </span>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
                             {l.desenho && <img src={l.desenho} alt={`Desenho com as medidas: ${l.tamanho}`} className="w-72 max-w-full" />}
                         </div>
                     </div>
