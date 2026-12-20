@@ -49,7 +49,7 @@ export default function Orcamento({ pecas, insumos, loja, pecaInicial, editar, o
         const qtd = Math.floor(num(x.qtd));
         const preco = Math.round(num(x.preco) * 100) / 100;
         if (!p && !x.salvo) return [];
-        const composicao = p ? composicaoPeca(p, insumos) : x.salvo.composicao;
+        const composicao = p ? composicaoPeca(p, insumos, pecas) : x.salvo.composicao;
         const faixas = p ? tabelaAtacado(p.precoSalvo, faixasDaPeca(p)) : x.salvo.faixas || [];
         return [{ id: x.id, faixas: mostrarAtacado ? faixas : [], temAtacado: faixas.length > 0, nome: p?.nome || x.salvo.nome, foto: p?.foto, desenho: medidas ? p?.desenho || '' : '', tamanho: medidas ? (p ? p.tamanho : x.salvo.tamanho) || '' : '', qtd, preco, total: qtd * preco, composicao: detalhar ? composicao : [] }];
     });

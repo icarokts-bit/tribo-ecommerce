@@ -30,7 +30,7 @@ export default function Pecas({ pecas, impressoras, insumos, config, onExcluir }
         .sort((a, b) => (a.nome || '').localeCompare(b.nome || ''))
         .map(p => {
             const canal = config.canais.find(c => c.id === p.canalId) || config.canais[0];
-            const calc = calcularPeca(p, { impressora: impressoras.find(i => i.id === p.impressoraId), insumos, config });
+            const calc = calcularPeca(p, { impressora: impressoras.find(i => i.id === p.impressoraId), insumos, config, pecas, impressoras });
             const venda = resultadoVenda(p.precoSalvo, calc.total, canalComFrete(canal, p), config);
             return {
                 p, canal, calc, venda,
@@ -109,7 +109,7 @@ export default function Pecas({ pecas, impressoras, insumos, config, onExcluir }
                                         <td className="p-3">{formatMoney(porHora)}</td>
                                     </>
                                 )}
-                                <td className="p-3 whitespace-nowrap"><Link to={`/admin/impressao-3d/novo-orcamento?peca=${p.id}`} aria-label={`Orçamento de ${p.nome}`} title="Fazer orçamento" className="inline-block align-middle p-2 text-slate-400 hover:text-teal-700"><Icon name="printer" size={16} /></Link><button type="button" aria-label={`Excluir ${p.nome}`} onClick={() => onExcluir(p)} className="align-middle p-2 text-slate-400 hover:text-red-600 cursor-pointer"><Icon name="trash" size={16} /></button></td>
+                                <td className="p-3 whitespace-nowrap"><Link to={`/admin/impressao-3d/novo-orcamento?peca=${p.id}`} aria-label={`Orçamento de ${p.nome}`} title="Fazer orçamento" className="inline-block align-middle p-2 text-slate-400 hover:text-teal-700"><Icon name="printer" size={16} /></Link><Link to={`/admin/impressao-3d/calculadora?copiar=${p.id}`} aria-label={`Duplicar ${p.nome}`} title="Duplicar, para criar uma variação" className="inline-block align-middle p-2 text-slate-400 hover:text-teal-700"><Icon name="copy" size={16} /></Link><button type="button" aria-label={`Excluir ${p.nome}`} onClick={() => onExcluir(p)} className="align-middle p-2 text-slate-400 hover:text-red-600 cursor-pointer"><Icon name="trash" size={16} /></button></td>
                             </tr>
                         ))}
                     </tbody>

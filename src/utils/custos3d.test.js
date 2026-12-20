@@ -129,3 +129,39 @@ test('preço de atacado pela quantidade', async () => {
     assert.deepEqual(tabelaAtacado(5, faixasDaPeca({ atacado: [{ qtd: 2, preco: 4 }] })).map(f => f.rotulo), ['1 peça', '2 ou mais']);
     assert.deepEqual(tabelaAtacado(5, []), []);
 });
+
+test('produto montado com outras peças soma o custo delas', () => {
+    const imps = [{ id: 'i1', ...impressora }];
+    const base = { ...PECA_VAZIA, id: 'base', nome: 'Click 3', impressoraId: 'i1', horas: 1, materiais: [{ insumoId: 'pla', gramas: 10 }], extras: [{ insumoId: 'cx', qtd: 1 }] };
+    const letra = { ...PECA_VAZIA, id: 'letra', nome: 'Letra', impressoraId: 'i1', horas: 2, pecasPorMesa: 20, materiais: [{ insumoId: 'pla', gramas: 40 }] };
+    const pecas = [base, letra];
+    const op = { insumos, config, pecas, impressoras: imps };
+    const cb = calcularPeca(base, { ...op, impressora: imps[0] });
+    const cl = calcularPeca(letra, { ...op, impressora: imps[0] });
+    const kit = { ...PECA_VAZIA, id: 'kit', nome: 'Chaveiro 3', componentes: [{ pecaId: 'base', qtd: '1' }, { pecaId: 'letra', qtd: '3' }, { pecaId: '', qtd: '2' }] };
+    const ck = calcularPeca(kit, op);
+    assert.deepEqual(ck.pendencias, []);
+    perto(ck.total, cb.total + 3 * cl.total);
+    perto(ck.material, cb.material + 3 * cl.material);
+    perto(ck.horas, 1 + 3 * 0.1);
+    perto(ck.gramas, 10 + 3 * 2);
+    // acabamento do próprio kit entra junto
+    perto(calcularPeca({ ...kit, acabamentoMin: 2 }, op).total, ck.total + 1);
+    // custo da letra muda, o kit acompanha
+    const caro = calcularPeca(kit, { ...op, insumos: insumos.map(i => (i.id === 'pla' ? { ...i, custoUnitario: 200 } : i)) });
+    assert.ok(caro.total > ck.total);
+    assert.deepEqual(composicaoPeca(kit, insumos, pecas), [
+        { rotulo: 'Montagem', texto: 'Click 3, 3 x Letra' },
+        { rotulo: 'Tempo de impressão', texto: '1h 18min' },
+        { rotulo: 'Material', texto: 'PLA (16 g)' },
+        { rotulo: 'Componentes', texto: 'Caixa (1)' },
+    ]);
+    assert.deepEqual(calcularPeca({ ...kit, componentes: [{ pecaId: 'sumiu', qtd: 1 }] }, op).pendencias, ['Uma peça da montagem foi excluída']);
+    assert.deepEqual(calcularPeca({ ...kit, componentes: [{ pecaId: 'kit', qtd: 1 }] }, { ...op, pecas: [...pecas, kit] }).pendencias, ['Uma peça não pode fazer parte dela mesma']);
+    // laço A -> B -> A termina
+    const a = { ...PECA_VAZIA, id: 'a', nome: 'A', componentes: [{ pecaId: 'b', qtd: 1 }] }, b = { ...PECA_VAZIA, id: 'b', nome: 'B', componentes: [{ pecaId: 'a', qtd: 1 }] };
+    assert.ok(calcularPeca(a, { ...op, pecas: [a, b] }).pendencias.length > 0);
+    assert.ok(composicaoPeca(a, insumos, [a, b]).length > 0);
+    // sem montagem, continua pedindo impressora
+    assert.ok(calcularPeca({ ...PECA_VAZIA }, op).pendencias.includes('Escolha a impressora'));
+});

@@ -35,7 +35,12 @@ export const PECA_VAZIA = {
     margemPerc: '',                            // vazio = lucro desejado da configuração
     canalId: 'loja', precoVenda: '',
     atacado: [],                               // [{ qtd: 'a partir de', preco }] preço por peça
+    componentes: [],                           // [{ pecaId, qtd }] outras peças salvas que formam esta
 };
+
+// Produto montado com peças já calculadas (ex.: chaveiro = 1 base + 3 letras)
+export const componentesDaPeca = (peca) => (peca?.componentes || []).filter(c => c.pecaId && num(c.qtd) > 0);
+const MAX_NIVEL = 4; // peça dentro de peça: evita laço sem fim
 
 // Estoque guarda o preço do kg/litro para g/ml. Valores até R$ 1 são tratados como preço
 // por grama, a mesma regra da tela Custos de Produtos.
@@ -61,15 +66,37 @@ export function formatarTempo(horas) {
     return [min >= 60 && `${Math.floor(min / 60)}h`, min % 60 > 0 && `${min % 60}min`].filter(Boolean).join(' ');
 }
 
-/** O que vai em UMA peça, para o orçamento do cliente. Só quantidades, nunca valores. */
-export function composicaoPeca(peca, insumos) {
+// Tempo, material e componentes de UMA unidade, somando as peças que a formam
+function partesFisicas(peca, pecas, nivel = 0) {
     const porMesa = Math.max(1, Math.floor(num(peca.pecasPorMesa)));
-    // O mesmo item em duas linhas (mesas ou cores diferentes) aparece somado
-    const somar = (linhas, campo) => {
+    const materiais = (peca.materiais || []).map(m => ({ insumoId: m.insumoId, qtd: num(m.gramas) / porMesa }));
+    const extras = (peca.extras || []).filter(x => x.insumoId).map(x => ({ insumoId: x.insumoId, qtd: num(x.qtd) }));
+    let horas = horasPorPeca(peca);
+    componentesDaPeca(peca).forEach(c => {
+        const p = pecas.find(x => x.id === c.pecaId);
+        if (!p || p.id === peca.id || nivel >= MAX_NIVEL) return;
+        const q = num(c.qtd);
+        const r = partesFisicas(p, pecas, nivel + 1);
+        horas += r.horas * q;
+        materiais.push(...r.materiais.map(m => ({ ...m, qtd: m.qtd * q })));
+        extras.push(...r.extras.map(x => ({ ...x, qtd: x.qtd * q })));
+    });
+    return { horas, materiais, extras };
+}
+
+/** O que vai em UMA peça, para o orçamento do cliente. Só quantidades, nunca valores. */
+export function composicaoPeca(peca, insumos, pecas = []) {
+    const { horas, materiais, extras } = partesFisicas(peca, pecas);
+    // O mesmo item em duas linhas (mesas, cores ou peças diferentes) aparece somado
+    const somar = (linhas) => {
         const total = new Map();
-        linhas.filter(x => num(x[campo]) > 0).forEach(x => total.set(x.insumoId, (total.get(x.insumoId) || 0) + num(x[campo])));
+        linhas.filter(x => x.qtd > 0).forEach(x => total.set(x.insumoId, (total.get(x.insumoId) || 0) + x.qtd));
         return [...total];
     };
+    const montagem = componentesDaPeca(peca)
+        .map(c => ({ q: num(c.qtd), nome: pecas.find(p => p.id === c.pecaId && p.id !== peca.id)?.nome }))
+        .filter(c => c.nome)
+        .map(c => (c.q === 1 ? c.nome : `${String(c.q).replace('.', ',')} x ${c.nome}`));
     const descrever = (id, qtd, padrao, unPadrao) => {
         const insumo = insumos.find(i => i.id === id);
         const un = insumo?.unidade || unPadrao;
@@ -77,14 +104,16 @@ export function composicaoPeca(peca, insumos) {
         return `${insumo?.nome || padrao} (${n}${un.startsWith('un') ? '' : ` ${un}`})`;
     };
     return [
-        { rotulo: 'Tempo de impressão', texto: formatarTempo(horasPorPeca(peca)) },
-        { rotulo: 'Material', texto: somar(peca.materiais || [], 'gramas').map(([id, g]) => descrever(id, g / porMesa, 'Filamento', 'g')).join(', ') },
-        { rotulo: 'Componentes', texto: somar((peca.extras || []).filter(x => x.insumoId), 'qtd').map(([id, q]) => descrever(id, q, 'Componente', 'un')).join(', ') },
+        { rotulo: 'Montagem', texto: montagem.join(', ') },
+        { rotulo: 'Tempo de impressão', texto: formatarTempo(horas) },
+        { rotulo: 'Material', texto: somar(materiais).map(([id, g]) => descrever(id, g, 'Filamento', 'g')).join(', ') },
+        { rotulo: 'Componentes', texto: somar(extras).map(([id, q]) => descrever(id, q, 'Componente', 'un')).join(', ') },
     ].filter(x => x.texto);
 }
 
-/** Custo de UMA peça. Tempo, material e preparo são informados por mesa e divididos. */
-export function calcularPeca(peca, { impressora, insumos = [], config = CONFIG_PADRAO }) {
+/** Custo de UMA peça. Tempo, material e preparo são informados por mesa e divididos.
+ *  Peças que formam esta (componentes) entram com o custo atual delas, parte por parte. */
+export function calcularPeca(peca, { impressora, insumos = [], config = CONFIG_PADRAO, pecas = [], impressoras = [], nivel = 0 }) {
     const porMesa = Math.max(1, Math.floor(num(peca.pecasPorMesa)));
     const achar = (id) => insumos.find(i => i.id === id);
     const horas = horasPorPeca(peca);
@@ -102,17 +131,31 @@ export function calcularPeca(peca, { impressora, insumos = [], config = CONFIG_P
 
     // O que impede confiar no resultado
     const pendencias = [];
-    if (!impressora) pendencias.push('Escolha a impressora');
-    if (horas <= 0) pendencias.push('Informe o tempo de impressão');
-    if (gramas <= 0) pendencias.push('Informe o material usado');
+    const comps = componentesDaPeca(peca);
+    // Produto só montado com outras peças não precisa de impressão própria
+    if (!comps.length || horas > 0 || gramas > 0) {
+        if (!impressora) pendencias.push('Escolha a impressora');
+        if (horas <= 0) pendencias.push('Informe o tempo de impressão');
+        if (gramas <= 0) pendencias.push('Informe o material usado');
+    }
     if (usados.some(m => num(m.gramas) > 0 && !achar(m.insumoId))) pendencias.push('Escolha o material no estoque');
     if ([...usados, ...extrasUsados].some(x => achar(x.insumoId) && custoPorUnidade(achar(x.insumoId)) <= 0)) pendencias.push('Há item do estoque sem preço de custo');
     if (extrasUsados.some(x => !achar(x.insumoId))) pendencias.push('Um componente foi removido do estoque');
 
+    const soma = { material, energia, maquina, falhas, maoDeObra, extras, horas, gramas, minutosManuais };
+    comps.forEach(c => {
+        const p = pecas.find(x => x.id === c.pecaId);
+        if (!p) return pendencias.push('Uma peça da montagem foi excluída');
+        if (p.id === peca.id || nivel >= MAX_NIVEL) return pendencias.push('Uma peça não pode fazer parte dela mesma');
+        const r = calcularPeca(p, { impressora: impressoras.find(i => i.id === p.impressoraId), insumos, config, pecas, impressoras, nivel: nivel + 1 });
+        if (r.pendencias.length) pendencias.push(`Complete a peça "${p.nome}" na Calculadora`);
+        Object.keys(soma).forEach(k => { soma[k] += r[k] * num(c.qtd); });
+    });
+
     return {
-        material, energia, maquina, falhas, maoDeObra, extras,
-        total: material + energia + maquina + falhas + maoDeObra + extras,
-        horas, gramas, minutosManuais, pendencias,
+        ...soma,
+        total: soma.material + soma.energia + soma.maquina + soma.falhas + soma.maoDeObra + soma.extras,
+        pendencias: [...new Set(pendencias)],
     };
 }
 

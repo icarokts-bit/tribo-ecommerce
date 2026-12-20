@@ -19,7 +19,7 @@ const PARTES = [
 
 const gramasTexto = (g) => String(Number(g.toFixed(2))).replace('.', ',');
 
-export default function Calculadora({ peca, impressoras, insumos, config, categorias = [], onSalvar }) {
+export default function Calculadora({ peca, pecas = [], impressoras, insumos, config, categorias = [], onSalvar }) {
     const [form, setForm] = useState(() => ({
         ...PECA_VAZIA,
         impressoraId: impressoras.length === 1 ? impressoras[0].id : '',
@@ -45,7 +45,10 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
     const materiaisEstoque = insumos.filter(i => i.unidade === 'g' || i.unidade === 'ml');
     const outrosEstoque = insumos.filter(i => i.unidade !== 'g' && i.unidade !== 'ml');
 
-    const calc = calcularPeca(form, { impressora, insumos, config });
+    const calc = calcularPeca(form, { impressora, insumos, config, pecas, impressoras });
+    const componentes = form.componentes || [];
+    const outrasPecas = pecas.filter(p => p.id !== form.id).sort((a, b) => (a.nome || '').localeCompare(b.nome || ''));
+    const custoDe = (p) => calcularPeca(p, { impressora: impressoras.find(i => i.id === p.impressoraId), insumos, config, pecas, impressoras });
     const pronto = calc.pendencias.length === 0;
     const canal = config.canais.find(c => c.id === form.canalId) || config.canais[0];
     const margem = margemDaPeca(form, config);
@@ -240,8 +243,40 @@ export default function Calculadora({ peca, impressoras, insumos, config, catego
                         <Campo label="Minutos"><Numero value={form.minutos} onChange={set('minutos')} /></Campo>
                         <Campo label="Peças na mesa"><Numero value={form.pecasPorMesa} onChange={set('pecasPorMesa')} /></Campo>
                     </div>
-                    <p className="text-xs text-slate-500">Informe tempo e material da impressão inteira. O custo é dividido pelas peças na mesa.</p>
+                    <p className="text-xs text-slate-500">{componentes.some(c => c.pecaId)
+                        ? 'Produto montado: deixe tempo e material vazios se ele só junta as peças abaixo.'
+                        : 'Informe tempo e material da impressão inteira. O custo é dividido pelas peças na mesa.'}</p>
                 </Bloco>
+
+                {outrasPecas.length > 0 && (
+                    <Bloco titulo="Montagem com outras peças" acao={componentes.length > 0 && <button type="button" onClick={() => addLinha('componentes', { pecaId: '', qtd: '1' })} className={linkAdicionar}>+ Outra peça</button>}>
+                        {!componentes.length ? (
+                            <div className="flex flex-wrap items-center gap-3">
+                                <p className="flex-1 min-w-48 text-xs text-slate-600">Para produto feito com peças já calculadas, como um chaveiro com 1 base e 3 letras. O custo delas entra aqui e acompanha qualquer mudança.</p>
+                                <button type="button" onClick={() => addLinha('componentes', { pecaId: '', qtd: '1' })} className={btnSecundario}>Usar outras peças</button>
+                            </div>
+                        ) : componentes.map((c, i) => {
+                            const p = pecas.find(x => x.id === c.pecaId);
+                            const custo = p && custoDe(p);
+                            return (
+                                <div key={i} className="space-y-1">
+                                    <div className="flex items-center gap-2">
+                                        <select aria-label={`Peça ${i + 1} da montagem`} value={c.pecaId} onChange={e => setLinha('componentes', i, { pecaId: e.target.value })} className={`${inputCls} min-w-0`}>
+                                            <option value="">Escolha a peça...</option>
+                                            {c.pecaId && !p && <option value={c.pecaId}>Peça excluída</option>}
+                                            {outrasPecas.map(x => <option key={x.id} value={x.id}>{x.nome}</option>)}
+                                        </select>
+                                        <div className="w-20 shrink-0"><Numero aria-label={`Quantidade da peça ${i + 1}`} value={c.qtd} onChange={v => setLinha('componentes', i, { qtd: v })} /></div>
+                                        <button type="button" aria-label={`Tirar a peça ${i + 1} da montagem`} onClick={() => delLinha('componentes', i)} className="p-2 text-slate-400 hover:text-red-600 cursor-pointer"><Icon name="trash" size={16} /></button>
+                                    </div>
+                                    {custo && (custo.pendencias.length
+                                        ? <p className="text-xs font-bold text-amber-800">Essa peça está incompleta: {custo.pendencias.join('. ')}.</p>
+                                        : <p className="text-xs text-slate-500 tabular-nums">{formatMoney(custo.total)} cada{num(c.qtd) > 1 && `, ${formatMoney(custo.total * num(c.qtd))} no total`}</p>)}
+                                </div>
+                            );
+                        })}
+                    </Bloco>
+                )}
 
                 <Bloco titulo="Material da impressão inteira" acao={<button type="button" onClick={() => addLinha('materiais', { insumoId: '', gramas: '' })} className={linkAdicionar}>+ Outra cor ou material</button>}>
                     {form.materiais.map((m, i) => (

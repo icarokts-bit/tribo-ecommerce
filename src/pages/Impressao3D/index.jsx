@@ -157,18 +157,23 @@ function Modulo({ donoUid }) {
 
     const comuns = { impressoras, insumos, config };
     const pecaId = params.get('peca');
+    const copiar = params.get('copiar');
+    const original = copiar && pecas.find(p => p.id === copiar);
+    // Cópia para criar uma variação: sem o id e sem preço, que é sugerido de novo pelo custo dela
+    const copia = original && { ...original, id: undefined, nome: `${original.nome} (cópia)`, precoVenda: '', atacado: [] };
+    const usadaEm = (p) => pecas.filter(k => (k.componentes || []).some(c => c.pecaId === p.id)).map(k => `"${k.nome}"`);
 
     return (
         <Routes>
             <Route path="calculadora" element={
                 <Pagina titulo="Calculadora de custo">
-                    <Calculadora key={pecaId || 'nova'} peca={paraEditar(pecas.find(p => p.id === pecaId))} categorias={categorias} onSalvar={salvarPeca} {...comuns} />
+                    <Calculadora key={pecaId || (copia ? `copia-${copiar}` : 'nova')} peca={copia || paraEditar(pecas.find(p => p.id === pecaId))} pecas={pecas} categorias={categorias} onSalvar={salvarPeca} {...comuns} />
                 </Pagina>
             } />
             <Route path="pecas" element={
                 <Pagina titulo="Peças e margens">
                     <Pecas pecas={pecas} {...comuns}
-                        onExcluir={p => excluir(`Excluir "${p.nome}" e a ficha dela em Custos de Produtos? O produto no site não é apagado.`, [`modulo_custos3d/${p.id}`, `ecommerce_products/${p.id}`])} />
+                        onExcluir={p => excluir(`Excluir "${p.nome}" e a ficha dela em Custos de Produtos? O produto no site não é apagado.${usadaEm(p).length ? ` Ela faz parte de ${usadaEm(p).join(', ')}, que vão ficar sem o custo dela.` : ''}`, [`modulo_custos3d/${p.id}`, `ecommerce_products/${p.id}`])} />
                 </Pagina>
             } />
             <Route path="novo-orcamento" element={
