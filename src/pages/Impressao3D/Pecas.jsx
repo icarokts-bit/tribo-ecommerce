@@ -8,6 +8,7 @@ import { Foto, inputCls, btnPrimario, btnSecundario } from './ui';
 // O custo é recalculado com os preços atuais: se o filamento subir, a margem cai aqui.
 export default function Pecas({ pecas, impressoras, insumos, config, onExcluir }) {
     const [busca, setBusca] = useState('');
+    const [categoria, setCategoria] = useState('');
 
     if (!pecas.length) {
         return (
@@ -18,8 +19,14 @@ export default function Pecas({ pecas, impressoras, insumos, config, onExcluir }
         );
     }
 
+    const SEM = 'Sem categoria';
+    const catDe = (p) => (p.categoria || '').trim() || SEM;
+    const categorias = [...new Set(pecas.map(catDe))].sort((a, b) => (a === SEM) - (b === SEM) || a.localeCompare(b));
+    const agrupar = categorias.some(c => c !== SEM);
+    const filtro = categorias.includes(categoria) ? categoria : '';
+
     const linhas = pecas
-        .filter(p => (p.nome || '').toLowerCase().includes(busca.toLowerCase()))
+        .filter(p => (p.nome || '').toLowerCase().includes(busca.toLowerCase()) && (!filtro || catDe(p) === filtro))
         .sort((a, b) => (a.nome || '').localeCompare(b.nome || ''))
         .map(p => {
             const canal = config.canais.find(c => c.id === p.canalId) || config.canais[0];
@@ -31,11 +38,25 @@ export default function Pecas({ pecas, impressoras, insumos, config, onExcluir }
                 abaixo: venda.margem < margemDaPeca(p, config) - 0.5, // tolera arredondamento de centavos
             };
         });
+    // Uma lista por categoria, na ordem do filtro; "Sem categoria" por último
+    const grupos = agrupar
+        ? categorias.map(nome => ({ nome, linhas: linhas.filter(l => catDe(l.p) === nome) })).filter(g => g.linhas.length)
+        : [{ nome: '', linhas }];
 
     return (
         <div className="bg-white rounded-2xl border border-slate-200">
             <div className="p-4 border-b border-slate-200 flex flex-wrap gap-3 items-center justify-between">
-                <div className="w-full sm:w-72"><input aria-label="Buscar peça" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar peça" className={inputCls} /></div>
+                <div className="w-full sm:w-auto flex flex-wrap gap-3">
+                    <div className="w-full sm:w-72"><input aria-label="Buscar peça" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar peça" className={inputCls} /></div>
+                    {agrupar && (
+                        <div className="w-full sm:w-56">
+                            <select aria-label="Categoria" value={filtro} onChange={e => setCategoria(e.target.value)} className={inputCls}>
+                                <option value="">Todas as categorias</option>
+                                {categorias.map(c => <option key={c} value={c}>{c} ({pecas.filter(p => catDe(p) === c).length})</option>)}
+                            </select>
+                        </div>
+                    )}
+                </div>
                 <div className="flex gap-3">
                     <Link to="/admin/impressao-3d/novo-orcamento" className={btnSecundario}>Fazer orçamento</Link>
                     <Link to="/admin/impressao-3d/calculadora" className={btnPrimario}>Nova peça</Link>
@@ -54,8 +75,16 @@ export default function Pecas({ pecas, impressoras, insumos, config, onExcluir }
                             <th className="p-3"><span className="sr-only">Ações</span></th>
                         </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 tabular-nums text-right">
-                        {linhas.map(({ p, canal, calc, venda, porHora, abaixo }) => (
+                    {grupos.map(g => (
+                    <tbody key={g.nome} className="divide-y divide-slate-100 tabular-nums text-right">
+                        {g.nome && (
+                            <tr className="bg-slate-50">
+                                <th scope="colgroup" colSpan={7} className="px-3 py-2 text-left text-xs font-black text-slate-700 uppercase tracking-wide">
+                                    {g.nome} <span className="font-bold text-slate-500 normal-case tracking-normal">· {g.linhas.length} {g.linhas.length === 1 ? 'peça' : 'peças'}</span>
+                                </th>
+                            </tr>
+                        )}
+                        {g.linhas.map(({ p, canal, calc, venda, porHora, abaixo }) => (
                             <tr key={p.id}>
                                 <td className="p-3 text-left">
                                     <div className="flex items-center gap-3">
@@ -84,8 +113,10 @@ export default function Pecas({ pecas, impressoras, insumos, config, onExcluir }
                             </tr>
                         ))}
                     </tbody>
+                    ))}
                 </table>
-                {!linhas.length && <p className="p-6 text-sm text-slate-500 text-center">Nenhuma peça com esse nome.</p>}
+                {!linhas.length && <p className="p-6 text-sm text-slate-500 text-center">{filtro ? `Nenhuma peça em ${filtro} com esse nome.` : 'Nenhuma peça com esse nome.'}</p>}
+                {!agrupar && <p className="p-4 text-xs text-slate-500 border-t border-slate-100">Para separar por categoria, abra a peça e escolha a Categoria do site.</p>}
             </div>
         </div>
     );
